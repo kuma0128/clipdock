@@ -1,0 +1,40 @@
+version: 2
+# Wait a week before proposing a new release, so a compromised one is likely caught first.
+# The Python packages, FFmpeg and the iOS Python runtime are pinned by URL and SHA-256 in
+# scripts/ios/prepare.sh and src/ClipDock.Android/requirements.txt, which Dependabot cannot
+# keep in step; the maintainer's daily check proposes those updates instead.
+updates:
+  - package-ecosystem: nuget
+    directories:
+      - /src/ClipDock.Core
+      - /src/ClipDock.App
+      - /src/ClipDock.Mac
+      - /tests/ClipDock.Checks
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      nuget:
+        update-types: [minor, patch]
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+  - package-ecosystem: gradle
+    directory: /src/ClipDock.Android
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      android:
+        update-types: [minor, patch]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
