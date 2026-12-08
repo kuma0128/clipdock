@@ -214,7 +214,7 @@ GitHub Actionsの「iPhone app」はIPAの作成後、iOS 26のiPhoneシミュ�
 
 Android 15以降のarm64-v8a・x86_64用APKをGitHub Releasesで配布します。ビルドにはJDK 17、Android SDK（Platform 37.0、Build Tools 36.0.0、Platform Tools）、uvを使います。`ANDROID_HOME` をSDKの場所に設定し、`platform-tools` をPATHに追加してください。Gradleはリポジトリ内のラッパーを使います。
 
-開発用APKは `src/ClipDock.Android/gradlew -p src/ClipDock.Android assembleDebug` で作成します。GitHub Actionsの「Android app」はAndroid 17エミュレーターでリンクの貼り付け、保存内容、分離配信の結合、エラー表示、再起動後の一覧を確認します。
+開発用APKは `src/ClipDock.Android/gradlew -p src/ClipDock.Android assembleDebug` で作成します。GitHub Actionsの「Android app」はAndroid 17の自動テスト用イメージ（ATD）のエミュレーターでリンクの貼り付け、保存内容、分離配信の結合、エラー表示、再起動後の一覧を確認します。
 
 配布用APKは、初回リリースと同じ署名鍵（PKCS12、エイリアス `clipdock`）で署名します。`CLIPDOCK_ANDROID_KEYSTORE` にキーストアのパス、`CLIPDOCK_ANDROID_KEY_PASSWORD` にパスワードを設定して、次を実行します。
 
