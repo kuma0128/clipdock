@@ -1,6 +1,10 @@
 name: Build and check
 on:
+  # Other branches only carry Dependabot's proposals, which their pull requests already check,
+  # and the iPhone and Android tags have workflows of their own.
   push:
+    branches: [main]
+    tags: ['v*']
   pull_request:
   workflow_dispatch:
 permissions:
@@ -11,18 +15,84 @@ concurrency:
   cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 jobs:
   # Answers in a few minutes: every check that runs without Windows or a desktop session.
-  # The Windows and macOS jobs below add the platform-only checks, packages and real engine.
+  # The Windows and macOS jobs below add the platform-only checks, packages and real engine, and start
+  # only after these pass.
   checks:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+    outputs:
+      desktop: ${{ steps.scope.outputs.desktop }}
     steps:
       - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+      # The private repository's free Actions minutes count macOS ten times and Windows twice, so
+      # those jobs run only when their result can differ from a check that already passed.
+      # Release tags, manual runs and every other change still run them.
+      - name: Decide whether the macOS and Windows jobs need to run
+        id: scope
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          decide() { echo "desktop=$1" >> "$GITHUB_OUTPUT"; echo "macOS and Windows jobs: $1 ($2)"; exit 0; }
+          # Files the desktop apps neither build, package nor test.
+          elsewhere() {
+            case "$1" in
+              docs/manual-checks.md) return 1 ;;
+              src/ClipDock.iOS/*|src/ClipDock.Android/*|scripts/ios/*|scripts/android/*|tests/iOS/*) ;;
+              website/*|functions/*|wrangler.jsonc|package.json|package-lock.json|tests/site.test.js|tests/downloads.test.js) ;;
+              scripts/site-metadata.mjs|scripts/site-dates.json|scripts/indexnow.mjs) ;;
+              docs/*|AGENTS.md|.github/dependabot.yml|.github/workflows/ios.yml|.github/workflows/android.yml) ;;
+              *) return 1 ;;
+            esac
+          }
+          # A merged Dependabot pull request whose own run of this workflow passed.
+          checked_in_pull_request() {
+            local head
+            head="$(gh api "repos/$GITHUB_REPOSITORY/commits/$1/pulls" \
+              --jq "[.[] | select(.user.login == \"dependabot[bot]\" and .merge_commit_sha == \"$1\")][0].head.sha // empty")" || return 1
+            [[ -n "$head" ]] || return 1
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$head&event=pull_request&status=success" \
+              --jq '.workflow_runs[].path' | grep -x '.github/workflows/build.yml' > /dev/null
+          }
+          case "$GITHUB_EVENT_NAME:$GITHUB_REF" in
+            pull_request:*)
+              # The checkout is the test merge, whose first parent is the base branch.
+              range=(HEAD^1 HEAD) ;;
+            push:refs/heads/main)
+              git cat-file -e "$BEFORE^{commit}" 2>/dev/null || decide true "the previous main is unknown"
+              range=("$BEFORE" "$GITHUB_SHA")
+              # Release commits are built and checked by the run for their release tag.
+              [[ "$(git log -1 --format=%s "$GITHUB_SHA")" != "Release ClipDock "* ]] || decide false "the release tag runs them"
+              all_checked=false
+              for sha in $(git rev-list "$BEFORE..$GITHUB_SHA"); do
+                checked_in_pull_request "$sha" || { all_checked=false; break; }
+                all_checked=true
+              done
+              [[ "$all_checked" == false ]] || decide false "Dependabot's pull request already ran them"
+              ;;
+            *) decide true "$GITHUB_EVENT_NAME on $GITHUB_REF" ;;
+          esac
+          files="$(git diff --no-renames --name-status "${range[@]}")" || decide true "the changed files are unknown"
+          while IFS=$'\t' read -r status file; do
+            [[ -n "$file" ]] || continue
+            # The desktop packages only copy these documents, so new wording changes no result there.
+            if [[ "$status" == M && "$file" =~ ^(README|PRIVACY|THIRD-PARTY)\.md$ ]]; then continue; fi
+            elsewhere "$file" || decide true "$file changed"
+          done <<< "$files"
+          decide false "only the iPhone, Android, website or documentation changed"
       - uses: actions/setup-dotnet@v6.1.0
         with:
           dotnet-version: '10.0.x'
       - uses: actions/setup-node@v7.1.0
         with:
           node-version: '24'
+          package-manager-cache: false
       - name: App checks (download list, engine output, sessions, settings)
         run: dotnet run --project tests/ClipDock.Checks -c Release
       - name: Website and download function tests
@@ -30,6 +100,8 @@ jobs:
           npm test
           npm run check
   macos:
+    needs: checks
+    if: needs.checks.outputs.desktop == 'true'
     runs-on: macos-latest
     timeout-minutes: 30
     # A release tag attaches the checked disk images to its GitHub release (artifacts are size-limited).
@@ -77,6 +149,8 @@ jobs:
           if-no-files-found: error
           retention-days: 1
   windows:
+    needs: checks
+    if: needs.checks.outputs.desktop == 'true'
     runs-on: windows-latest
     timeout-minutes: 25
     steps:
@@ -87,6 +161,7 @@ jobs:
       - uses: actions/setup-node@v7.1.0
         with:
           node-version: '24'
+          package-manager-cache: false
       - name: Build, checks and portable package
         shell: pwsh
         run: ./scripts/build.ps1 -Zip

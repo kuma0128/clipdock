@@ -1,5 +1,7 @@
 version: 2
-# Wait a week before proposing a new release, so a compromised one is likely caught first.
+# Propose updates once a month, grouped, because every pull request spends the private repository's
+# Actions minutes. Wait a week before proposing a new release, so a compromised one is likely caught first.
+# Security updates still arrive as soon as an alert opens.
 # The Python packages, FFmpeg and the iOS Python runtime are pinned by URL and SHA-256 in
 # scripts/ios/prepare.sh and src/ClipDock.Android/requirements.txt, which Dependabot cannot
 # keep in step; the maintainer's daily check proposes those updates instead.
@@ -11,7 +13,7 @@ updates:
       - /src/ClipDock.Mac
       - /tests/ClipDock.Checks
     schedule:
-      interval: weekly
+      interval: monthly
     cooldown:
       default-days: 7
     groups:
@@ -20,13 +22,16 @@ updates:
   - package-ecosystem: npm
     directory: /
     schedule:
-      interval: weekly
+      interval: monthly
     cooldown:
       default-days: 7
+    groups:
+      npm:
+        update-types: [minor, patch]
   - package-ecosystem: gradle
     directory: /src/ClipDock.Android
     schedule:
-      interval: weekly
+      interval: monthly
     cooldown:
       default-days: 7
     groups:
@@ -35,6 +40,9 @@ updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: weekly
+      interval: monthly
     cooldown:
       default-days: 7
+    groups:
+      actions:
+        patterns: ['*']

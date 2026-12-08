@@ -17,8 +17,14 @@ on:
       - '.github/workflows/ios.yml'
 permissions:
   contents: read
+# A newer push to main replaces the run in progress; tag and manual runs always finish.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
 jobs:
   ios:
+    # A release commit is built and checked by the run for its ios-v tag, which also attaches the IPA.
+    if: github.event_name != 'push' || github.ref != 'refs/heads/main' || !startsWith(github.event.head_commit.message, 'Release ClipDock for iPhone ')
     permissions:
       contents: write
     runs-on: macos-26
