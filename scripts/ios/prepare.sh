@@ -23,8 +23,8 @@ fetch certifi.whl 7422df25243767b9877031a2248cb14d09ddac9beee846f4cef3d5c9191d48
     https://files.pythonhosted.org/packages/6d/39/5eec3296860b94ac20bb8ed807725b88f6adfab3f343df592afd975f5f86/certifi-2026.11.20-py3-none-any.whl
 fetch ejs.whl 79300e5fca7f937a1eeede11f0456862c1b41107ce1d726871e0207424f4bdb4 \
     https://files.pythonhosted.org/packages/e3/bd/520769863744b669440a924271a6159ddd82ad5ae26b4ac4d4b69e9f8d44/yt_dlp_ejs-0.8.0-py3-none-any.whl
-fetch ffmpeg.tar.xz 7138d28c96d9d3e3af4ee3d8cad72741f8ffb40da90c1112235dea3ecd3178a3 \
-    https://ffmpeg.org/releases/ffmpeg-8.1.3.tar.xz
+fetch ffmpeg.tar.xz 8155bdaf6640bfcec206d543a152832d1737a225eb64edf7d9e4f912f0f04bac \
+    https://ffmpeg.org/releases/ffmpeg-8.1.4.tar.xz
 
 rm -rf Python.xcframework packages
 tar -xzf python.tgz Python.xcframework VERSIONS
@@ -41,7 +41,7 @@ for sdk in iphoneos iphonesimulator; do
     if [[ "$sdk" == iphonesimulator ]]; then archs+=(x86_64); platform=iPhoneSimulator; fi
     for arch in "${archs[@]}"; do
         slice="$deps/$sdk/$arch/ClipDockRemux"
-        bash "$root/scripts/ios/build-remux.sh" "$deps/ffmpeg-8.1.3" "$sdk" "$arch" "$slice"
+        bash "$root/scripts/ios/build-remux.sh" "$deps/ffmpeg-8.1.4" "$sdk" "$arch" "$slice"
         slices+=("$slice")
     done
     lipo -create "${slices[@]}" -output "$framework/ClipDockRemux"
