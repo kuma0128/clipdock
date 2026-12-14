@@ -15,8 +15,8 @@ fetch() {
     fi
 }
 
-fetch python.tgz 703ff822529f46edcbcd8b88096b2544f6990f3109ad38b4b4b61bb489a7c1ee \
-    https://github.com/beeware/Python-Apple-support/releases/download/3.14-b14/Python-3.14-iOS-support.b14.tar.gz
+fetch python.tgz 543c275cf92687e6a89d11e30ffe864ce2cddfd66329103d692dc7aec2fb1a47 \
+    https://github.com/beeware/Python-Apple-support/releases/download/3.14-b15/Python-3.14-iOS-support.b15.tar.gz
 fetch yt-dlp.whl 68889fa4cd4a5fc89487cd0c53bb7e33ec1ec8213df249604a6a6bb7adde1992 \
     https://files.pythonhosted.org/packages/0c/76/fe095c284a3f5e2e58d13e3df86a9b0469685e1807472d23a3e8891b7ded/yt_dlp-2026.12.6-py3-none-any.whl
 fetch certifi.whl 7422df25243767b9877031a2248cb14d09ddac9beee846f4cef3d5c9191d488f \

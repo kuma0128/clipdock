@@ -1,5 +1,5 @@
-CPython 3.14.10 and incorporated software
-https://github.com/python/cpython/blob/v3.14.10/Doc/license.rst
+CPython 3.14.11 and incorporated software
+https://github.com/python/cpython/blob/v3.14.11/Doc/license.rst
 
 .. highlight:: none
 
@@ -1223,7 +1223,7 @@ files are distributed under the `Unicode License <https://www.unicode.org/licens
   authorization of the copyright holder.
 
 Python Apple Support
-https://github.com/beeware/Python-Apple-support/blob/3.14-b14/LICENSE
+https://github.com/beeware/Python-Apple-support/blob/3.14-b15/LICENSE
 
 Copyright (c) 2014-2018 Russell Keith-Magee.
 
