@@ -34,6 +34,9 @@ public static class DownloadPlan
             // A connection that drops (Wi-Fi changing, a laptop waking up) is picked up again for about a minute. Refusals by
             // the site are not repeated, apart from single fragments.
             "--socket-timeout", "30", "--retries", "8", "--fragment-retries", "6", "--retry-sleep", "exp=1:20", "--retry-sleep", "fragment:exp=1:20", "--abort-on-unavailable-fragments",
+            // HLS and DASH come in pieces of a few seconds, each with its own wait for the server. Four at once are fewer
+            // connections than a browser opens to a site, and save in about a third of the time.
+            "--concurrent-fragments", "4",
             "--ffmpeg-location", tools, "--js-runtimes", "deno:" + Path.Combine(tools, AppPaths.Executable("deno")),
             "--paths", Path.GetFullPath(output), "--paths", "temp:" + WorkDirectory(output, jobId), "--output", $"{FileName(jobId, WorkDirectory(output, jobId))}.%(ext)s",
             "--progress-template", "download:CLIPDOCK_PROGRESS %(progress)j",

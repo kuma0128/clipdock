@@ -418,6 +418,7 @@ Check("CLI uses discrete arguments and URL terminator, ignores external configs"
     Assert(90 + 2 + 50 + 2 + 8 + 5 <= int.Parse(start.ArgumentList[start.ArgumentList.IndexOf("--trim-filenames") + 1]));
     Assert(start.ArgumentList.Contains("bv*+ba/b"));
     Assert(start.ArgumentList.Contains("--recode-video") && start.ArgumentList.Contains("--abort-on-unavailable-fragments"));
+    Assert(start.ArgumentList[start.ArgumentList.IndexOf("--concurrent-fragments") + 1] == "4");
     Assert(!start.ArgumentList.Contains("--cookies") && !start.ArgumentList.Contains("--cookies-from-browser"));
     Assert(!start.ArgumentList.Contains("--exec"));
 });
