@@ -7,7 +7,9 @@ namespace ClipDock.App;
 // above the top edge, where it can be neither moved nor closed: the main window on a 1920 × 1080 laptop at 150%.
 internal static class ScreenFit
 {
-    internal static void KeepOnScreen(Window window) => window.SourceInitialized += (_, _) =>
+    internal static void KeepOnScreen(Window window) => window.SourceInitialized += (_, _) => Fit(window);
+
+    internal static void Fit(Window window)
     {
         var handle = new WindowInteropHelper(window).Handle;
         if (!BrowserWindow.TryGetBounds(handle, out var bounds, out var area, out var scale)) return;
@@ -17,5 +19,5 @@ internal static class ScreenFit
         window.MinWidth = Math.Min(window.MinWidth, (fitted.Right - fitted.Left) / scale);
         window.MinHeight = Math.Min(window.MinHeight, (fitted.Bottom - fitted.Top) / scale);
         BrowserWindow.Move(handle, fitted);
-    };
+    }
 }

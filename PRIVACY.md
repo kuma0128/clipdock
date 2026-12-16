@@ -55,7 +55,7 @@ Windows固有のログイン画面・保存タブ・保存場所は以下に記�
 
 | 保存場所 | 内容と保持期間 |
 | --- | --- |
-| `%LOCALAPPDATA%\ClipDock\settings.json` | 表示言語・保存先・形式・画質・保存タブ・ログイン情報の利用設定、サインイン時の起動設定、通知領域の案内を表示済みかどうか。変更またはファイル削除まで保持します |
+| `%LOCALAPPDATA%\ClipDock\settings.json` | 表示言語・保存先・形式・画質・保存タブ・ログイン情報の利用設定、サインイン時の起動設定、通知領域の案内を表示済みかどうか、ウィンドウの大きさと位置。変更またはファイル削除まで保持します |
 | レジストリ `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` の `ClipDock` | サインイン時に通知領域で起動するための `ClipDock.exe` のパス。「Windowsの起動時に開始」をOFFにするか、アンインストールすると削除します |
 | `%LOCALAPPDATA%\ClipDock\history.dat` | 最大300件の保存履歴。Cookie値を除く保存要求（URL、ページURL、参照元、タイトル、User-Agent、形式、画質、ログイン情報の利用有無）と、作成日時、状態、保存先、結果・エラー説明。Windows DPAPIで暗号化します |
 | `%LOCALAPPDATA%\ClipDock\updates` | 自動アップデート用にダウンロードしたインストーラー。SHA-256を確認できたものだけを残し、次の確認や更新の後に削除します。更新の記録 `update-installing.txt` と `update-install.log` は同じ階層に置きます |

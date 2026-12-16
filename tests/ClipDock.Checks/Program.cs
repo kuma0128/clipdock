@@ -337,6 +337,14 @@ Check("a settings or history file that cannot be read is kept beside its replace
     }
     finally { File.Delete(file); File.Delete(file + ".unreadable"); }
 });
+Check("the window's place survives in the settings, and an impossible one is ignored", () =>
+{
+    var place = new WindowPlace(-1200, 40, -200, 860, true);
+    var saved = JsonSerializer.Deserialize<AppSettings>(JsonSerializer.Serialize(new AppSettings("videos", "1080", Window: place), Json.Options), Json.Options)!;
+    Assert(saved.Window == place && place.IsValid && saved.Upgraded().Window == place);
+    Assert(JsonSerializer.Deserialize<AppSettings>("{\"outputDirectory\":\"videos\",\"quality\":\"720\"}", Json.Options)!.Window is null);
+    foreach (var wrong in new[] { new WindowPlace(0, 0, 0, 0, false), new WindowPlace(0, 0, 100, 900, false), new WindowPlace(int.MinValue, 0, int.MaxValue, 900, false) }) Assert(!wrong.IsValid);
+});
 Check("text limits never keep half of a surrogate pair", () =>
 {
     Assert(DownloadRequest.CleanText("ab🎬", 3) == "ab");

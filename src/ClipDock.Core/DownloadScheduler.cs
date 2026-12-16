@@ -137,6 +137,13 @@ public sealed class DownloadOperation
     }
 }
 
+// Where the main window was and how large, in screen pixels (Windows only).
+public sealed record WindowPlace(int Left, int Top, int Right, int Bottom, bool Maximized)
+{
+    // What a window can really have been; anything else in the file is ignored.
+    public bool IsValid => new[] { Left, Top, Right, Bottom }.All(v => v is > -100_000 and < 100_000) && Right - Left >= 200 && Bottom - Top >= 200;
+}
+
 // StartAtLogin and TrayNoticeShown: start at sign-in (Windows) or login (Mac) and whether the "still running" notice was shown.
 // Settings from older versions start at sign-in. Language is null in settings from before the language menu; the app
 // then follows the system's display language (Localization.ReadPreference). Versions up to 1.0.7 also saved
@@ -144,7 +151,8 @@ public sealed class DownloadOperation
 // Version says which changes to the defaults a settings file has already been through (0: written up to 1.0.7); the
 // windows read settings through Upgraded() and always save CurrentVersion.
 public sealed record AppSettings(string OutputDirectory, string Quality, string Format = "mp4", bool BrowserOverlayEnabled = true,
-    bool UseLogin = true, string? Language = null, bool StartAtLogin = true, bool TrayNoticeShown = false, int Version = 0)
+    bool UseLogin = true, string? Language = null, bool StartAtLogin = true, bool TrayNoticeShown = false, int Version = 0,
+    WindowPlace? Window = null)
 {
     public const int CurrentVersion = 1;
 

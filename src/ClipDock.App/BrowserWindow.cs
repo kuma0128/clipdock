@@ -64,6 +64,22 @@ internal static class BrowserWindow
         return new(left, top, left + width, top + height);
     }
 
+    // The window's size and position when it is neither maximized nor minimized, also while it is hidden.
+    internal static NativeRect? GetPlace(nint window)
+    {
+        var placement = new WindowPlacement { Length = Marshal.SizeOf<WindowPlacement>() };
+        return window != 0 && GetWindowPlacement(window, ref placement) ? placement.Normal : null;
+    }
+
+    // Leaves the window hidden. Windows itself moves a place from a screen that is gone onto one that is there.
+    internal static void SetPlace(nint window, NativeRect place)
+    {
+        var placement = new WindowPlacement { Length = Marshal.SizeOf<WindowPlacement>(), Normal = place }; // ShowCommand 0: SW_HIDE
+        SetWindowPlacement(window, ref placement);
+        // Moved onto a screen with another scaling, the window was enlarged or reduced for it; the size is the one it had there.
+        SetWindowPos(window, 0, 0, 0, place.Right - place.Left, place.Bottom - place.Top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+
     internal static void Move(nint window, NativeRect bounds) =>
         SetWindowPos(window, 0, bounds.Left, bounds.Top, bounds.Right - bounds.Left, bounds.Bottom - bounds.Top, SWP_NOZORDER | SWP_NOACTIVATE);
 
@@ -99,6 +115,10 @@ internal static class BrowserWindow
         SetWindowPos(tab, after, bounds.Left, bounds.Top, bounds.Width, bounds.Height, flags);
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct WindowPlacement { public int Length, Flags, ShowCommand; public NativePoint Minimized, Maximized; public NativeRect Normal; }
+    [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool GetWindowPlacement(nint window, ref WindowPlacement placement);
+    [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool SetWindowPlacement(nint window, ref WindowPlacement placement);
     [StructLayout(LayoutKind.Sequential)]
     private struct MonitorInfo { public int Size; public NativeRect Monitor, Work; public uint Flags; }
     [StructLayout(LayoutKind.Sequential)]

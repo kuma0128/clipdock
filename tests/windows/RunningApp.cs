@@ -143,8 +143,13 @@ internal static class RunningApp
         var icon = ((System.Windows.Interop.HwndSource)tray.GetType().GetField("window", Private)!.GetValue(tray)!).Handle;
         SendMessage(icon, RegisterWindowMessage("TaskbarCreated"), 0, 0);
         Check("it is still there after the display's scaling changed", IconShown());
+        (main.Left, main.Top, main.Width, main.Height) = (40, 30, 800, 640);
+        await Task.Delay(300);
         main.Close();
         Check("closing the window hides it", !main.IsVisible);
+        var saved = System.Text.Json.JsonSerializer.Deserialize<AppSettings>(File.ReadAllText((string)Field("settingsFile")!), Json.Options)!.Window;
+        var scale = System.Windows.Media.VisualTreeHelper.GetDpi(main).DpiScaleX;
+        Check("its size and place are saved for the next launch", saved is { IsValid: true, Maximized: false } && saved.Right - saved.Left == (int)Math.Round(800 * scale), $"{saved}");
 
         ((CancellationTokenSource?)Field("installCancellation"))?.Cancel();
         await Until(() => !(bool)Field("installing")!, 30);

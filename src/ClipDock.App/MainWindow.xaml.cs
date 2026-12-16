@@ -35,6 +35,7 @@ public partial class MainWindow : Window
     private readonly StartupRegistration startup = new();
     private bool startAtLogin = true;
     private bool trayNoticeShown;
+    private WindowPlace? windowPlace;
     private bool exitRequested;
     private ConfirmDialog? quitQuestion;
     private bool sessionEnding;
@@ -65,7 +66,7 @@ public partial class MainWindow : Window
         Localization.Initialize(settingsFile, [System.Globalization.CultureInfo.CurrentUICulture.Name]);
         foreach (var resource in Localization.Resources) System.Windows.Application.Current.Resources[resource.Key] = resource.Value;
         InitializeComponent();
-        ScreenFit.KeepOnScreen(this);
+        SourceInitialized += (_, _) => { RestorePlace(); ScreenFit.Fit(this); };
         FontFamily = UiFont.For(Localization.Language);
         trayIcon = new TrayIcon(ShowFromTray, RequestExit);
         VersionLabel.Text = $"ClipDock  {typeof(MainWindow).Assembly.GetName().Version?.ToString(3)}  /  Windows";
@@ -144,9 +145,18 @@ public partial class MainWindow : Window
         // A question over the window is what needs an answer first.
         if (quitQuestion is { } question) question.Activate(); else Activate();
     }
+    private void RestorePlace()
+    {
+        if (windowPlace is not { IsValid: true } place) return;
+        BrowserWindow.SetPlace(new System.Windows.Interop.WindowInteropHelper(this).Handle, new(place.Left, place.Top, place.Right, place.Bottom));
+        if (place.Maximized) WindowState = WindowState.Maximized;
+    }
+    private WindowPlace? CurrentPlace() =>
+        BrowserWindow.GetPlace(new System.Windows.Interop.WindowInteropHelper(this).Handle) is { } r ? new(r.Left, r.Top, r.Right, r.Bottom, WindowState == WindowState.Maximized) : windowPlace;
     private void HideToTray()
     {
         Hide();
+        SaveState();
         // A downloaded update is installed as soon as the window goes away and nothing is being saved.
         if (TryApplyUpdate(updateRequested) || trayNoticeShown) return;
         // Said once, the first time the window disappears into the notification area.
@@ -584,6 +594,7 @@ public partial class MainWindow : Window
                 UseLoginBox.IsChecked = settings.UseLogin;
                 startAtLogin = settings.StartAtLogin;
                 trayNoticeShown = settings.TrayNoticeShown;
+                windowPlace = settings.Window;
             }
         }
         catch (Exception) { AppPaths.SetAside(settingsFile); ShowAlert(ClipDock.Core.Localization.Text("以前の設定を読み込めませんでした。既定の設定で続行します。")); }
@@ -598,7 +609,7 @@ public partial class MainWindow : Window
     {
         try
         {
-            File.WriteAllText(settingsFile + ".tmp", JsonSerializer.Serialize(new AppSettings(outputDirectory, Quality, Format, BrowserOverlayBox.IsChecked == true, UseLoginBox.IsChecked == true, SelectedLanguage, startAtLogin, trayNoticeShown, AppSettings.CurrentVersion), Json.Options));
+            File.WriteAllText(settingsFile + ".tmp", JsonSerializer.Serialize(new AppSettings(outputDirectory, Quality, Format, BrowserOverlayBox.IsChecked == true, UseLoginBox.IsChecked == true, SelectedLanguage, startAtLogin, trayNoticeShown, AppSettings.CurrentVersion, CurrentPlace()), Json.Options));
             File.Move(settingsFile + ".tmp", settingsFile, true);
             File.WriteAllBytes(historyFile + ".tmp", WindowsProtection.Protect(JsonSerializer.SerializeToUtf8Bytes(library.Snapshot(), Json.Options)));
             File.Move(historyFile + ".tmp", historyFile, true);
