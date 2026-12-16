@@ -17,6 +17,16 @@ internal static class BrowserOverlayChecks
             foreach (var source in new string?[] { null, "", "search words", "example.com some title", "example.com\n/private", "example.com\t/private", "https://example.com/\0bad", "https://user:secret@example.com/v", "user@example.com/v", "example.com\\secret", "chrome://settings", "edge://downloads", "file:///C:/private", "javascript:alert(document.cookie)", "data:text/html,hello", "blob:https://example.com/id", "ftp://example.com/video", "https://", "just-search-words", "https://" + new string('a', 8192) })
                 Assert(!BrowserUrlCandidate.TryParse(source, out _, out _));
         });
+        check("a window larger than its screen opens whole on it, with its title bar in reach", () =>
+        {
+            // The main window (980 x 820) centered on a 1920 x 1080 screen at 150% with a taskbar, as WPF places it.
+            var laptop = new NativeRect(0, 0, 1920, 1008);
+            Assert(BrowserWindow.Fit(new NativeRect(225, -111, 1695, 1119), laptop) == new NativeRect(225, 0, 1695, 1008));
+            var roomy = new NativeRect(470, 100, 1450, 920);
+            Assert(BrowserWindow.Fit(roomy, new NativeRect(0, 0, 1920, 1040)) == roomy);
+            // A second screen to the left and above.
+            Assert(BrowserWindow.Fit(new NativeRect(-1400, -900, 100, -100), new NativeRect(-1280, -720, 0, 0)) == new NativeRect(-1280, -720, 0, 0));
+        });
         check("the browser tab rests at the top center of the browser, opens under the pointer and stays on the screen", () =>
         {
             static BrowserFrame Browser(int left, int top, int right, int bottom, double scale = 1, NativeRect? area = null) =>

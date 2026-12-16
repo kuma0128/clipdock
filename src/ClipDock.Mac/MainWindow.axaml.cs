@@ -62,6 +62,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        ScreenFit.KeepOnScreen(this);
         menuBarIcon = new MenuBarIcon(ShowFromMenuBar, RequestExit);
         VersionLabel.Text = $"ClipDock  {App.Version}  /  {(OperatingSystem.IsMacOS() ? "macOS" : "Avalonia")}";
         HistoryFile.PrepareDataDirectory();

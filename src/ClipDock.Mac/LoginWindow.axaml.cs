@@ -21,6 +21,7 @@ public partial class LoginWindow : Window
     internal LoginWindow(BrowserSession session, Func<bool> hasActiveDownloads, Action<string> receiveUrl)
     {
         InitializeComponent();
+        ScreenFit.KeepOnScreen(this);
         this.session = session; this.hasActiveDownloads = hasActiveDownloads; this.receiveUrl = receiveUrl;
         BrowserSession.Configure(Web);
         Web.AdapterCreated += (_, _) => adapter.TrySetResult();

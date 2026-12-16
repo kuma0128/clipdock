@@ -64,6 +64,7 @@ public partial class MainWindow : Window
         Localization.Initialize(settingsFile, [System.Globalization.CultureInfo.CurrentUICulture.Name]);
         foreach (var resource in Localization.Resources) System.Windows.Application.Current.Resources[resource.Key] = resource.Value;
         InitializeComponent();
+        ScreenFit.KeepOnScreen(this);
         FontFamily = UiFont.For(Localization.Language);
         trayIcon = new TrayIcon(ShowFromTray, RequestExit);
         VersionLabel.Text = $"ClipDock  {typeof(MainWindow).Assembly.GetName().Version?.ToString(3)}  /  Windows";
