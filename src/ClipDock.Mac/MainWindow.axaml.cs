@@ -33,6 +33,8 @@ public partial class MainWindow : Window
     private readonly MenuBarIcon menuBarIcon;
     private readonly LoginItem loginItem = new();
     private bool startAtLogin = true;
+    // The browser tab is a Windows feature; its setting is carried through unchanged.
+    private bool browserOverlayEnabled = true;
     private bool trayNoticeShown;
     private bool exitRequested;
     private bool changingLoginItem;
@@ -237,7 +239,7 @@ public partial class MainWindow : Window
     private void UpdateFormat() => QualityBox.IsEnabled = Format == "mp4";
     // The page from the sign-in window lands in the URL field, ready to be checked and saved.
     private void Login_Click(object? sender, RoutedEventArgs e) => browserSession.Show((UrlInput.Text ?? "").Trim() is { Length: > 0 } url ? url : library.Jobs.FirstOrDefault()?.Request.Url,
-        () => library.HasUnfinished, url => { UrlInput.Text = url; Activate(); UrlInput.Focus(); });
+        () => library.HasUnfinished, url => { UrlInput.Text = url; Activate(); CloseSettings(); UrlInput.Focus(); });
 
     // Returns false, with the reason under the URL, when the URL is already being saved.
     private bool Add(DownloadRequest source)
@@ -299,6 +301,7 @@ public partial class MainWindow : Window
                 updateOffer = offer;
                 UpdateButton.Content = ClipDock.Core.Localization.Format($"再起動して ClipDock {offer.Version.ToString(3)} に更新");
                 ToolTip.SetTip(UpdateButton, ClipDock.Core.Localization.Text("保存中の動画がなく、ClipDockがメニューバーにあるときは自動で更新します。"));
+                UpdateButton.IsEnabled = true;
                 UpdateButton.IsVisible = true;
             }
             nextUpdateCheck = DateTime.UtcNow + TimeSpan.FromHours(24);
@@ -341,7 +344,7 @@ public partial class MainWindow : Window
     private void Update_Click(object? sender, RoutedEventArgs e)
     {
         updateRequested = true;
-        if (TryApplyUpdate(true)) return;
+        if (TryApplyUpdate(true) || updateFile is null) return;
         // Saving goes on; the button says when the update will happen instead.
         UpdateButton.Content = ClipDock.Core.Localization.Text("保存が終わると更新します");
         UpdateButton.IsEnabled = false;
@@ -556,6 +559,7 @@ public partial class MainWindow : Window
                 Select(QualityBox, settings.Quality);
                 if (settings.Format == "mp3") Mp3Option.IsChecked = true;
                 UseLoginBox.IsChecked = settings.UseLogin;
+                browserOverlayEnabled = settings.BrowserOverlayEnabled;
                 startAtLogin = settings.StartAtLogin;
                 trayNoticeShown = settings.TrayNoticeShown;
             }
@@ -574,8 +578,7 @@ public partial class MainWindow : Window
         if (!loaded) return false;
         try
         {
-            // The browser overlay is a Windows feature; its setting is carried through unchanged.
-            HistoryFile.Write(settingsFile, JsonSerializer.SerializeToUtf8Bytes(new AppSettings(outputDirectory, Quality, Format, false, UseLogin, SelectedLanguage, startAtLogin, trayNoticeShown, AppSettings.CurrentVersion), Json.Options), plain: true);
+            HistoryFile.Write(settingsFile, JsonSerializer.SerializeToUtf8Bytes(new AppSettings(outputDirectory, Quality, Format, browserOverlayEnabled, UseLogin, SelectedLanguage, startAtLogin, trayNoticeShown, AppSettings.CurrentVersion), Json.Options), plain: true);
             HistoryFile.Write(historyFile, JsonSerializer.SerializeToUtf8Bytes(library.Snapshot(), Json.Options));
             return true;
         }

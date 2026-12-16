@@ -14,6 +14,8 @@ internal sealed class BrowserSession(Window owner) : IDisposable
     private SessionBrowserWindow? browser;
     private bool disposed;
     private string? currentUrl;
+    // The sign-in window outlives a main window that was closed to the notification area.
+    internal bool IsOpen => browser is not null;
     public event Action<string>? StatusChanged;
 
     internal Task<CoreWebView2Environment> EnvironmentAsync() => environment ??= CreateEnvironmentAsync();

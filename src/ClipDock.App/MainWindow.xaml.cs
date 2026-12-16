@@ -211,7 +211,15 @@ public partial class MainWindow : Window
     private void UpdateFormat() => QualityBox.IsEnabled = Format == "mp4";
     // The page from the sign-in window lands in the URL field, ready to be checked and saved.
     private void Login_Click(object sender, RoutedEventArgs e) => browserSession.Show(UrlInput.Text.Trim() is { Length: > 0 } url ? url : library.Jobs.FirstOrDefault()?.Request.Url,
-        () => library.HasUnfinished, url => { UrlInput.Text = url; Activate(); UrlInput.Focus(); });
+        () => library.HasUnfinished, url => { UrlInput.Text = url; ShowUrlInput(); });
+    // A page handed over by the browser tab or the sign-in window: the URL field comes into view wherever the window was,
+    // hidden in the notification area or with the settings open.
+    private void ShowUrlInput()
+    {
+        ShowFromTray();
+        CloseSettings();
+        UrlInput.Focus();
+    }
     private void BrowserOverlay_Changed(object sender, RoutedEventArgs e)
     {
         browserOverlay.Enabled = BrowserOverlayBox.IsChecked == true;
@@ -220,8 +228,6 @@ public partial class MainWindow : Window
     private void ReceiveBrowserAddress(BrowserAddressResult result)
     {
         if (shuttingDown) return;
-        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
-        Show(); Activate();
         if (result.Url is { } url)
         {
             UrlInput.Text = url;
@@ -229,7 +235,7 @@ public partial class MainWindow : Window
             if (result.AddedScheme) ShowUrlMessage(ClipDock.Core.Localization.Text("ブラウザーの表示に https:// を補いました。URLを確認して「保存」を押してください。"), error: false);
         }
         else ShowUrlMessage(Localization.Text(result.Message));
-        UrlInput.Focus();
+        ShowUrlInput();
         UrlInput.SelectAll();
     }
     // Returns false, with the reason under the URL, when the URL is already being saved.
@@ -295,6 +301,7 @@ public partial class MainWindow : Window
                 updateOffer = offer;
                 UpdateButton.Content = Localization.Format($"再起動して ClipDock {offer.Version.ToString(3)} に更新");
                 UpdateButton.ToolTip = Localization.Text("保存中の動画がなく、ClipDockが通知領域にあるときは自動で更新します。");
+                UpdateButton.IsEnabled = true;
                 UpdateButton.Visibility = Visibility.Visible;
             }
             nextUpdateCheck = DateTime.UtcNow + TimeSpan.FromHours(24);
@@ -311,7 +318,7 @@ public partial class MainWindow : Window
     {
         if (updateFile is null || updateOffer is null || applyingUpdate || shuttingDown || installing || checkingUpdate ||
             library.ActiveOperations > 0 || library.HasUnfinished) return false;
-        if (!userRequested && IsVisible) return false;
+        if (!userRequested && (IsVisible || browserSession.IsOpen)) return false;
         try
         {
             File.WriteAllText(updateMarker, updateOffer.Version.ToString(3));
@@ -341,7 +348,7 @@ public partial class MainWindow : Window
     private void Update_Click(object sender, RoutedEventArgs e)
     {
         updateRequested = true;
-        if (TryApplyUpdate(true)) return;
+        if (TryApplyUpdate(true) || updateFile is null) return;
         // Saving goes on; the button says when the update will happen instead.
         UpdateButton.Content = Localization.Text("保存が終わると更新します");
         UpdateButton.IsEnabled = false;
