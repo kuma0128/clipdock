@@ -239,6 +239,9 @@ try {
     Invoke-Setup $InstallerPath '07-install-for-update'
     Assert-Installed
     $installedApp = Join-Path $installRoot 'ClipDock.exe'
+    # A copy running from another folder, as in another account's session, uses none of the installed files.
+    $otherData = Join-Path $env:RUNNER_TEMP ('clipdock-other-' + [Guid]::NewGuid().ToString('N'))
+    $other = Start-Process -FilePath (Join-Path $portable 'ClipDock.exe') -ArgumentList @('--data-dir', "`"$otherData`"", '--background') -PassThru
     $running = Start-Process -FilePath $installedApp -ArgumentList '--background' -PassThru
     try {
         $deadline = [DateTime]::UtcNow.AddSeconds(30)
@@ -265,10 +268,19 @@ try {
             if ($relaunched.Count -eq 0) { Start-Sleep -Milliseconds 250 }
         }
         Assert-True ($relaunched.Count -eq 1) 'Setup did not open ClipDock again after the automatic update.'
-        Write-Output 'PASS automatic update waits for the app, installs silently and opens ClipDock again'
+        Assert-True (-not $other.HasExited) 'The copy in another folder did not stay open during the update.'
+        Write-Output 'PASS automatic update waits for the app, installs silently beside another copy and opens ClipDock again'
+        $blocked = Start-Process -FilePath $InstallerPath -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-',
+            "/LOG=`"$(Join-Path $logs '08-install-while-running.log')`"") -PassThru -WindowStyle Hidden
+        try {
+            if (-not $blocked.WaitForExit(180000)) { throw 'Setup timed out while the installed app was running; see its log.' }
+            Assert-True ($blocked.ExitCode -ne 0) 'Setup replaced files of the running app.'
+        }
+        finally { $blocked.Dispose() }
+        Write-Output 'PASS setup refuses to replace the installed app while it is running'
     }
     finally {
-        $running.Dispose()
+        $running.Dispose(); $other.Dispose()
         Get-Process -Name ClipDock -ErrorAction SilentlyContinue | Stop-Process -Force
         Start-Sleep -Seconds 1
     }

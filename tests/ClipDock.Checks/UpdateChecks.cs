@@ -129,6 +129,22 @@ internal static class UpdateChecks
             finally { if (Directory.Exists(directory)) Directory.Delete(directory, true); }
         });
 
+        check("the launch after an update tells a finished one from one that left the old version running", () =>
+        {
+            var marker = Path.Combine(Path.GetTempPath(), "clipdock-update-marker-" + Guid.NewGuid().ToString("N"));
+            foreach (var (text, running, outcome) in new[]
+            {
+                ("1.0.9", new Version(1, 0, 9, 0), UpdateOutcome.Installed), ("1.0.9\n", new Version(1, 1, 0), UpdateOutcome.Installed),
+                ("1.0.9", new Version(1, 0, 8, 0), UpdateOutcome.Failed), ("", new Version(1, 0, 8), UpdateOutcome.None), ("soon", new Version(1, 0, 8), UpdateOutcome.None)
+            })
+            {
+                File.WriteAllText(marker, text);
+                Assert(AppUpdate.TakeOutcome(marker, running) == outcome, $"{text} on {running}");
+                // Told once: the note is gone, and an ordinary launch has nothing to report.
+                Assert(!File.Exists(marker) && AppUpdate.TakeOutcome(marker, running) == UpdateOutcome.None);
+            }
+        });
+
         check("the Mac update script swaps in the bundle from the disk image after ClipDock quits and keeps it otherwise", () =>
         {
             if (!OperatingSystem.IsMacOS()) throw new SkipCheckException("needs hdiutil and PlistBuddy.");

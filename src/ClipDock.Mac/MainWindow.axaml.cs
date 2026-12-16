@@ -53,6 +53,9 @@ public partial class MainWindow : Window
     private bool checkingUpdate;
     private bool updateRequested;
     private bool applyingUpdate;
+    // After a failed update ClipDock is opened again as it was. Starting the same update at once would restart it over and
+    // over, so for a day only the button does.
+    private DateTime automaticUpdateFrom = DateTime.MinValue;
     private UpdateOffer? updateOffer;
     private string? updateFile;
 
@@ -297,12 +300,7 @@ public partial class MainWindow : Window
             var offer = await AppUpdate.CheckAsync(updateCancellation.Token);
             if (offer is not null)
             {
-                updateFile = await AppUpdate.DownloadAsync(offer, updateDirectory, updateCancellation.Token);
-                updateOffer = offer;
-                UpdateButton.Content = ClipDock.Core.Localization.Format($"再起動して ClipDock {offer.Version.ToString(3)} に更新");
-                ToolTip.SetTip(UpdateButton, ClipDock.Core.Localization.Text("保存中の動画がなく、ClipDockがメニューバーにあるときは自動で更新します。"));
-                UpdateButton.IsEnabled = true;
-                UpdateButton.IsVisible = true;
+                OfferUpdate(offer, await AppUpdate.DownloadAsync(offer, updateDirectory, updateCancellation.Token));
             }
             nextUpdateCheck = DateTime.UtcNow + TimeSpan.FromHours(24);
         }
@@ -313,12 +311,23 @@ public partial class MainWindow : Window
         TryApplyUpdate(updateRequested);
     }
 
+    // The verified installer is on disk: offer it, now and until it is applied.
+    private void OfferUpdate(UpdateOffer offer, string file)
+    {
+        updateFile = file;
+        updateOffer = offer;
+        UpdateButton.Content = ClipDock.Core.Localization.Format($"再起動して ClipDock {offer.Version.ToString(3)} に更新");
+        ToolTip.SetTip(UpdateButton, ClipDock.Core.Localization.Text("保存中の動画がなく、ClipDockがメニューバーにあるときは自動で更新します。"));
+        UpdateButton.IsEnabled = true;
+        UpdateButton.IsVisible = true;
+    }
+
     // Hands the verified disk image to the update script and quits; the script reopens ClipDock when it is done.
     private bool TryApplyUpdate(bool userRequested)
     {
         if (updateFile is null || updateOffer is null || applyingUpdate || shuttingDown || installing || checkingUpdate ||
             library.ActiveOperations > 0 || library.HasUnfinished) return false;
-        if (!userRequested && IsVisible) return false;
+        if (!userRequested && (IsVisible || DateTime.UtcNow < automaticUpdateFrom)) return false;
         if (MacUpdater.UpdatableBundle(Environment.ProcessPath) is not { } bundle) return false;
         try
         {
@@ -361,17 +370,16 @@ public partial class MainWindow : Window
 
     private void ReportFinishedUpdate()
     {
-        if (!File.Exists(updateMarker)) return;
-        try
+        switch (AppUpdate.TakeOutcome(updateMarker, AppUpdate.Current))
         {
-            var text = File.ReadAllText(updateMarker).Trim();
-            File.Delete(updateMarker);
-            if (!Version.TryParse(text, out var target)) return;
-            if (AppUpdate.Current >= AppUpdate.Normalize(target))
+            case UpdateOutcome.Installed:
                 ShowAlert(ClipDock.Core.Localization.Format($"ClipDock {AppUpdate.Current.ToString(3)} に更新しました"), info: true);
-            else ShowAlert(ClipDock.Core.Localization.Text("前回の更新を完了できませんでした。後でもう一度試します。"));
+                break;
+            case UpdateOutcome.Failed:
+                automaticUpdateFrom = DateTime.UtcNow + TimeSpan.FromHours(24);
+                ShowAlert(ClipDock.Core.Localization.Text("前回の更新を完了できませんでした。後でもう一度試します。"));
+                break;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
 
     private void Add_Click(object? sender, RoutedEventArgs e) => AddUrl();
@@ -529,6 +537,8 @@ public partial class MainWindow : Window
             nextEngineCheck = DateTime.UtcNow + (checkedEngine ? EngineRecheck : quiet ? TimeSpan.FromMinutes(30) : TimeSpan.FromMinutes(5));
             installCancellation = null; installing = false; updatingQuietly = false; engineTried = true;
             EngineButton.IsEnabled = !shuttingDown; UpdateEngineStatus(); StartQueue();
+            // An update of ClipDock itself waits for this one.
+            TryApplyUpdate(updateRequested);
         }
     }
     private void UpdateEngineStatus()

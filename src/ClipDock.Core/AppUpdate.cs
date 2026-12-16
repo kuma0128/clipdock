@@ -10,6 +10,8 @@ public sealed record UpdateOffer(Version Version, Uri Url, string Sha256, long S
     public string FileName => Url.Segments[^1];
 }
 
+public enum UpdateOutcome { None, Installed, Failed }
+
 // Self-update of the app. The official site publishes /updates/latest.json next to the downloads; it is
 // trusted over HTTPS, and a downloaded file is used only when its size and SHA-256 match that manifest.
 public static class AppUpdate
@@ -70,6 +72,22 @@ public static class AppUpdate
         if (parts is not { Length: 3 } || parts.Any(p => p.Length is 0 or > 5 || !p.All(char.IsAsciiDigit))) return false;
         version = new Version(int.Parse(parts[0]), int.Parse(parts[1]), int.Parse(parts[2]));
         return true;
+    }
+
+    // The note the app writes before it hands over to the installer (the script on macOS) and reads at the next launch.
+    // Failed means the old version is running again, so the update did not go through.
+    public static UpdateOutcome TakeOutcome(string marker, Version current)
+    {
+        var outcome = UpdateOutcome.None;
+        try
+        {
+            if (!File.Exists(marker)) return outcome;
+            if (Version.TryParse(File.ReadAllText(marker).Trim(), out var target))
+                outcome = Normalize(current) >= Normalize(target) ? UpdateOutcome.Installed : UpdateOutcome.Failed;
+            File.Delete(marker);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        return outcome;
     }
 
     // Once a version is installed, its installer (or disk image) and anything older or unfinished is only taking space.

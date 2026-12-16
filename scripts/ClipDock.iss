@@ -109,16 +109,31 @@ begin
 end;
 #endif
 
+function GetCurrentProcessId: DWORD;
+external 'GetCurrentProcessId@kernel32.dll stdcall';
+
+// Only the copy this setup replaces has to be closed. One running from another folder, or in another account's session,
+// uses none of these files; waiting for it would keep an automatic update from ever installing.
 function RunningCheck: String;
 var
-  Locator, Services, Processes: Variant;
+  Locator, Services, Processes, Process, Path: Variant;
+  I, Session: Integer;
 begin
   Result := '';
   try
     Locator := CreateOleObject('WbemScripting.SWbemLocator');
     Services := Locator.ConnectServer('.', 'root\CIMV2');
-    Processes := Services.ExecQuery('SELECT ProcessId FROM Win32_Process WHERE Name = ''ClipDock.exe'' OR Name = ''ClipDock.NativeHost.exe''');
-    if Processes.Count > 0 then Result := CustomMessage('CloseClipDock');
+    Session := Services.Get('Win32_Process.Handle="' + IntToStr(GetCurrentProcessId) + '"').SessionId;
+    Processes := Services.ExecQuery('SELECT ExecutablePath, SessionId FROM Win32_Process WHERE Name = ''ClipDock.exe'' OR Name = ''ClipDock.NativeHost.exe''');
+    for I := 0 to Processes.Count - 1 do begin
+      Process := Processes.ItemIndex(I);
+      Path := Process.ExecutablePath;
+      // Windows hides the path of a process with other rights: in this session it may be this copy, run as administrator.
+      if VarIsNull(Path) then begin
+        if Process.SessionId = Session then Result := CustomMessage('CloseClipDock');
+      end else if CompareText(ExtractFileDir(Path), ExpandConstant('{app}')) = 0 then
+        Result := CustomMessage('CloseClipDock');
+    end;
   except
     Result := CustomMessage('ProcessCheckFailed');
     Log(GetExceptionMessage);
