@@ -101,9 +101,11 @@ internal static class BrowserTab
             Check($"{name} ({language}): the tab stays while the browser is in front", await Until(() => tab().IsVisible, 5));
 
             var input = (TextBox)main.FindName("UrlInput");
+            // Browsers leave the scheme out of the address they show; ClipDock completes it with https.
+            var imported = url.Replace("http://", "https://", StringComparison.Ordinal);
             input.Clear();
             ((Button)tab().Content).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-            Check($"{name} ({language}): pressing it imports the page", await Until(() => input.Text == url, 8), $"got \"{input.Text}\"");
+            Check($"{name} ({language}): pressing it imports the page", await Until(() => input.Text == imported, 8), $"got \"{input.Text}\"");
 
             // With the main window closed to the notification area, the import opens it again.
             main.Hide();
@@ -111,7 +113,7 @@ internal static class BrowserTab
             await Bring(browser);
             await Until(() => tab().IsVisible, 5);
             ((Button)tab().Content).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-            Check($"{name} ({language}): an import opens a hidden ClipDock", await Until(() => input.Text == url && main.IsVisible, 8));
+            Check($"{name} ({language}): an import opens a hidden ClipDock", await Until(() => input.Text == imported && main.IsVisible, 8));
 
             await Bring(browser);
             await Until(() => tab().IsVisible, 5);
