@@ -1003,5 +1003,10 @@
     "Could not start ClipDock: ",
     "无法启动 ClipDock：",
     "No se pudo iniciar ClipDock: "
+  ],
+  "保存先のフォルダーに書き込めません。ドライブがつながっているか確認するか、「保存先を変更」で別の場所を選んでから保存し直してください。": [
+    "The destination folder cannot be written to. Check that the drive is connected, or choose another folder with Change folder and save again.",
+    "无法写入保存位置。请确认驱动器已连接，或通过“更改位置”选择其他位置后重新保存。",
+    "No se puede escribir en la carpeta de destino. Comprueba que la unidad esté conectada o elige otra carpeta con Cambiar carpeta y vuelve a guardar."
   ]
 }

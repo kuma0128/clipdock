@@ -9,11 +9,15 @@ public static partial class DownloadFailure
 {
     private const string TwitterHint = "Xの動画情報を取得できませんでした。ログインや投稿の公開条件が影響する場合があります。「ログイン」からClipDock内でXにログインし、「この保存にログイン情報を使う」をONにして再試行してください。接続済みならログインし直すか、ClipDockを開き直して保存エンジンを更新してください。";
 
+    // A drive that was unplugged, a folder without the right to write, a network share that is gone.
+    internal const string DestinationHint = "保存先のフォルダーに書き込めません。ドライブがつながっているか確認するか、「保存先を変更」で別の場所を選んでから保存し直してください。";
+
     // The first cause with a matching phrase applies, so the more specific ones come first.
     private static readonly (string Hint, string[] Phrases)[] Causes =
     [
         ("保存先の空き容量が足りません。空きを増やすか、「保存先を変更」で別の場所を選んでから保存し直してください。",
             ["No space left on device", "[Errno 28]", "[WinError 112]"]),
+        (DestinationHint, ["Permission denied", "[WinError 3]", "[WinError 5]", "[WinError 21]", "unable to open for writing"]),
         ("DRM（コピー防止）で保護された動画のため、保存できません。", [" DRM"]),
         ("お住まいの地域からは視聴できない動画です。", ["in your country", "in your region", "in your location", "from your location", "geo restriction", "geo-restrict"]),
         ("まだ始まっていない配信・プレミア公開です。始まってから再試行してください。", ["live event will begin", "Premieres in", "Premiere will begin"]),

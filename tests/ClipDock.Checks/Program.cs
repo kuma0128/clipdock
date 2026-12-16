@@ -290,6 +290,7 @@ Check("a failed save says what to do in the display language, above the engine's
         ("サイトに接続できませんでした。", "ERROR: [generic] a: Unable to download webpage: Failed to resolve 'a.example' ([Errno 11001] getaddrinfo failed) (caused by TransportError(\"Failed to resolve\"))", "ERROR: [generic] a: Unable to download webpage: Failed to resolve 'a.example' ([Errno 11001] getaddrinfo failed)"),
         ("動画の情報を読み取れませんでした。", "ERROR: [Instagram] a: No video formats found!; please report this issue on  https://github.com/yt-dlp/yt-dlp/issues , filling out the appropriate issue template.", "ERROR: [Instagram] a: No video formats found!"),
         ("保存先の空き容量が足りません。", "ERROR: unable to write data: [Errno 28] No space left on device", "ERROR: unable to write data: [Errno 28] No space left on device"),
+        ("保存先のフォルダーに書き込めません。", "ERROR: unable to open for writing: [Errno 13] Permission denied: 'E:\\videos\\a.mp4.part'", "ERROR: unable to open for writing: [Errno 13] Permission denied: 'E:\\videos\\a.mp4.part'"),
         ("DRM（コピー防止）で保護された", "ERROR: [a] b: This video is DRM protected", "ERROR: [a] b: This video is DRM protected"),
         ("まだ始まっていない配信", "ERROR: [youtube] a: This live event will begin in 3 hours.", "ERROR: [youtube] a: This live event will begin in 3 hours."),
         ("お住まいの地域からは", "ERROR: [a] b: This content is not available in your region", "ERROR: [a] b: This content is not available in your region"),
@@ -317,6 +318,19 @@ Check("a failed save says what to do in the display language, above the engine's
     // ClipDock's own messages and unknown engine errors are shown as they are.
     foreach (var detail in new[] { "このURLから保存できる動画が見つかりませんでした。動画そのもののページのURLを入力してください。", "ERROR: [a] b: Something new happened" })
         Assert(DownloadFailure.Describe("https://example.com/v", detail) == detail);
+});
+Check("a destination that cannot be used is named as the reason before anything is fetched", () =>
+{
+    var root = Path.Combine(Path.GetTempPath(), "clipdock-destination-" + Guid.NewGuid().ToString("N"));
+    File.WriteAllText(root, "a file where the folder should be");
+    try
+    {
+        var item = new DownloadItem { OutputDirectory = Path.Combine(root, "videos"), Request = new DownloadRequest { Url = "https://example.com/v" }.Validated() };
+        DownloadEngine.RunAsync(item, Path.Combine(root, "tools"), action => action(), default).GetAwaiter().GetResult();
+        Assert(item.State == "failed" && item.Detail.StartsWith("保存先のフォルダーに書き込めません。") && item.Detail.Split('\n').Length == 2, item.Detail);
+        Assert(DownloadFailure.Describe(item.Request.Url, item.Detail) == item.Detail);
+    }
+    finally { File.Delete(root); }
 });
 Check("invalid referer and header controls are removed", () =>
 {

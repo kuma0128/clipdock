@@ -48,12 +48,13 @@ public static partial class DownloadEngine
             ct.ThrowIfCancellationRequested();
             var request = item.Request;
             request.ValidateVideoPage();
-            Directory.CreateDirectory(item.OutputDirectory);
+            try { Directory.CreateDirectory(item.OutputDirectory); DownloadPlan.PrepareWorkDirectory(item.OutputDirectory, item.Id); }
+            // Windows and .NET name the reason in their own language, if at all; it stays below what it means.
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { throw new IOException(ClipDock.Core.Localization.Text(DownloadFailure.DestinationHint) + "\n" + ex.Message, ex); }
             if (!ToolInstaller.IsReady(tools)) throw new IOException(ClipDock.Core.Localization.Text("画面上部の「保存エンジンを準備」を押してください。"));
             if (request.UseLogin && sessionProvider is not null) session = await sessionProvider(request, ct);
             ct.ThrowIfCancellationRequested();
             dispatch(() => item.Detail = session is null ? ClipDock.Core.Localization.Text("動画情報を解析しています…") : ClipDock.Core.Localization.Text("ログイン情報を使って動画情報を解析しています…"));
-            DownloadPlan.PrepareWorkDirectory(item.OutputDirectory, item.Id);
             using var process = new Process { StartInfo = DownloadPlan.Create(request, tools, item.OutputDirectory, item.Id, session?.FilePath) };
             Directory.CreateDirectory(engineTemp);
             foreach (var variable in new[] { "TEMP", "TMP", "TMPDIR" }) process.StartInfo.Environment[variable] = engineTemp;
