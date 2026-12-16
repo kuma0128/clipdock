@@ -54,6 +54,16 @@ internal static class LibraryChecks
             Assert(library.AddAll("", Request(""), output, out problem) == "" && problem!.Contains("http または https"));
         });
 
+        check("sign-in opens at the newest failed save, or at the newest one", () =>
+        {
+            var library = new DownloadLibrary();
+            Assert(library.SignInUrl is null);
+            foreach (var name in new[] { "a", "b", "c" }) library.Add(Request("https://example.com/" + name), output);
+            Assert(library.SignInUrl == "https://example.com/c");
+            library.Jobs[1].State = library.Jobs[2].State = "failed";
+            Assert(library.SignInUrl == "https://example.com/b");
+        });
+
         check("retry moves the item to the top with the current login choice and refuses duplicates", () =>
         {
             var library = new DownloadLibrary();

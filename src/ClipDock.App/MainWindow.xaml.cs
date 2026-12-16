@@ -217,7 +217,7 @@ public partial class MainWindow : Window
     private string Format => Mp3Option.IsChecked == true ? "mp3" : "mp4";
     private void UpdateFormat() => QualityBox.IsEnabled = Format == "mp4";
     // The page from the sign-in window lands in the URL field, ready to be checked and saved.
-    private void Login_Click(object sender, RoutedEventArgs e) => browserSession.Show(UrlInput.Text.Trim() is { Length: > 0 } url ? url : library.Jobs.FirstOrDefault()?.Request.Url,
+    private void Login_Click(object sender, RoutedEventArgs e) => browserSession.Show(UrlInput.Text.Trim() is { Length: > 0 } url ? url : library.SignInUrl,
         () => library.HasUnfinished, url => { UrlInput.Text = url; ShowUrlInput(); });
     // A page handed over by the browser tab or the sign-in window: the URL field comes into view wherever the window was,
     // hidden in the notification area or with the settings open.

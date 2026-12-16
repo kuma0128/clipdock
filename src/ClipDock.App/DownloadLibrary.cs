@@ -52,6 +52,9 @@ public sealed class DownloadLibrary
         return item;
     }
 
+    // Where 「ログイン」 opens when no URL is typed: the newest save that failed, as that is what a sign-in is for.
+    public string? SignInUrl => (Jobs.FirstOrDefault(j => j.IsFailed) ?? Jobs.FirstOrDefault())?.Request.Url;
+
     // Adds every URL in what was typed or pasted, the first one to be saved first. Returns the URLs that were not added
     // and the first reason, or "" and null when all were.
     public string AddAll(string? text, DownloadRequest choices, string outputDirectory, out string? problem)
