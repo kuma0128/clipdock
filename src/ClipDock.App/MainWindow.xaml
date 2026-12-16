@@ -227,7 +227,7 @@
               <Border Height="1" Background="{DynamicResource Line}" Margin="0,20" />
               <TextBlock Text="{DynamicResource LEE2351E65074E8EC}" Style="{StaticResource SectionTitle}" />
               <CheckBox x:Name="BrowserOverlayBox" IsChecked="True" Margin="0,12,0,0" AutomationProperties.Name="{DynamicResource LF493806A7C431D23}"><TextBlock Text="{DynamicResource LF493806A7C431D23}" TextWrapping="Wrap" /></CheckBox>
-              <TextBlock Text="{DynamicResource LBA562776974E3B46}" Style="{StaticResource Caption}" Margin="27,4,0,0" />
+              <TextBlock Text="{DynamicResource L4BC9B48FD986D71B}" Style="{StaticResource Caption}" Margin="27,4,0,0" />
 
               <Border Height="1" Background="{DynamicResource Line}" Margin="0,20" />
               <TextBlock Text="{DynamicResource L46775FB65FE38384}" Style="{StaticResource SectionTitle}" />

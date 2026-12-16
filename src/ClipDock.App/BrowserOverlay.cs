@@ -7,25 +7,28 @@ using System.Windows.Threading;
 
 namespace ClipDock.App;
 
+// The save tab at the top center of Chrome and Edge. It is there for as long as the browser is in front, and on the
+// browser behind ClipDock while ClipDock itself is, so that opening ClipDock shows it at once.
 internal sealed class BrowserOverlay : IDisposable
 {
     private readonly Action<BrowserAddressResult> receive;
     private readonly BrowserAddressReader reader = new();
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(180) };
     private readonly Window pill;
+    private readonly Button button;
     private CancellationTokenSource? readCancellation;
     private nint browserWindow;
     private nint handle;
-    private bool enabled, disposed, busy;
+    private BrowserFrame browserFrame;
+    private bool enabled, disposed, busy, open;
     private DateTime lastHover;
 
     internal BrowserOverlay(Action<BrowserAddressResult> receive)
     {
         this.receive = receive;
-        var button = new Button
+        button = new Button
         {
-            Content = ClipDock.Core.Localization.Text("↓  ClipDockに取り込む"), FontSize = 13, FontWeight = FontWeights.SemiBold,
-            BorderThickness = new Thickness(0), Padding = new Thickness(12, 7, 12, 7), Focusable = false,
+            BorderThickness = new Thickness(0), Padding = new Thickness(0), MinHeight = 0, Focusable = false,
             ToolTip = ClipDock.Core.Localization.Text("このページのURLをClipDockで確認する")
         };
         button.SetResourceReference(FrameworkElement.StyleProperty, "PrimaryButton");
@@ -33,12 +36,13 @@ internal sealed class BrowserOverlay : IDisposable
         button.Click += Capture_Click;
         pill = new Window
         {
-            Title = ClipDock.Core.Localization.Text("ClipDock 保存タブ"), Width = 220, Height = 38, WindowStyle = WindowStyle.None,
+            Title = ClipDock.Core.Localization.Text("ClipDock 保存タブ"), FontFamily = UiFont.For(ClipDock.Core.Localization.Language), WindowStyle = WindowStyle.None,
             ResizeMode = ResizeMode.NoResize, ShowInTaskbar = false, ShowActivated = false,
             AllowsTransparency = true, Background = Brushes.Transparent, Topmost = true,
             Focusable = false,
             Content = button
         };
+        ShowLabel();
         pill.SourceInitialized += (_, _) =>
         {
             handle = new WindowInteropHelper(pill).Handle;
@@ -56,8 +60,15 @@ internal sealed class BrowserOverlay : IDisposable
             if (disposed || enabled == value) return;
             enabled = value;
             if (enabled) timer.Start();
-            else { timer.Stop(); readCancellation?.Cancel(); pill.Hide(); browserWindow = 0; }
+            else { timer.Stop(); readCancellation?.Cancel(); Clear(); }
         }
+    }
+
+    private void Clear() { pill.Hide(); browserWindow = 0; }
+    private void ShowLabel()
+    {
+        button.Content = open ? ClipDock.Core.Localization.Text("↓  ClipDockに取り込む") : "↓ ClipDock";
+        button.FontSize = open ? 13 : 11;
     }
 
     private static nint WindowMessage(nint window, int message, nint wParam, nint lParam, ref bool handled)
@@ -69,35 +80,44 @@ internal sealed class BrowserOverlay : IDisposable
     private void UpdatePosition()
     {
         if (!enabled || disposed || busy) return;
-        var foreground = BrowserWindow.GetForegroundWindow();
-        if (!BrowserWindow.TryGet(foreground, out var browser) || !BrowserWindow.GetCursorPos(out var cursor))
-        { pill.Hide(); browserWindow = 0; return; }
-        if (browserWindow != foreground) { pill.Hide(); browserWindow = foreground; lastHover = DateTime.MinValue; }
-        var width = (int)Math.Round(220 * browser.Scale);
-        var height = (int)Math.Round(38 * browser.Scale);
-        var left = Math.Clamp(browser.Left + (browser.Right - browser.Left - width) / 2, browser.WorkArea.Left, Math.Max(browser.WorkArea.Left, browser.WorkArea.Right - width));
-        var top = Math.Clamp(browser.Top + (int)Math.Round(2 * browser.Scale), browser.WorkArea.Top, Math.Max(browser.WorkArea.Top, browser.WorkArea.Bottom - height));
-        var hovered = cursor.X >= left && cursor.X <= left + width && cursor.Y >= top - 3 * browser.Scale && cursor.Y <= top + (pill.IsVisible ? height + 8 * browser.Scale : 16 * browser.Scale);
-        if (hovered) lastHover = DateTime.UtcNow;
-        if (!hovered && DateTime.UtcNow - lastHover > TimeSpan.FromMilliseconds(450)) { pill.Hide(); return; }
-        if (!pill.IsVisible)
-        {
-            new WindowInteropHelper(pill).EnsureHandle();
-            BrowserWindow.SetWindowPos(handle, -1, left, top, width, height, 0x0010);
-            pill.Show();
-        }
-        BrowserWindow.SetWindowPos(handle, -1, left, top, width, height, 0x0010);
+        var target = BrowserWindow.GetForegroundWindow();
+        var inFront = BrowserWindow.TryGet(target, out var browser);
+        if (!inFront) target = BrowserWindow.IsOwn(target) ? BrowserWindow.FindBehind(target, out browser) : 0;
+        if (target == 0 || !BrowserTabLayout.Fits(browser) || !BrowserWindow.GetCursorPos(out var cursor)) { Clear(); return; }
+        // The tab leaves a browser that is being moved or resized, and is back where it comes to rest.
+        var moved = browserWindow == target && browserFrame != browser;
+        if (browserWindow != target) lastHover = DateTime.MinValue;
+        browserWindow = target;
+        browserFrame = browser;
+        if (moved) { pill.Hide(); return; }
+
+        if (BrowserTabLayout.Hovers(browser, open, cursor.X, cursor.Y)) lastHover = DateTime.UtcNow;
+        var opening = DateTime.UtcNow - lastHover < TimeSpan.FromMilliseconds(450);
+        if (open != opening) { open = opening; ShowLabel(); }
+        var bounds = BrowserTabLayout.Place(browser, open);
+        if (handle == 0) new WindowInteropHelper(pill).EnsureHandle();
+        BrowserWindow.PlaceTab(handle, browserWindow, bounds, inFront);
+        if (pill.IsVisible) return;
+        pill.Show();
+        BrowserWindow.PlaceTab(handle, browserWindow, bounds, inFront);
     }
 
     private async void Capture_Click(object sender, RoutedEventArgs e)
     {
-        if (!enabled || disposed || busy || browserWindow == 0 || BrowserWindow.GetForegroundWindow() != browserWindow) return;
+        if (!enabled || disposed || busy || browserWindow == 0) return;
+        var source = browserWindow;
         busy = true;
         pill.Hide();
         using var cancellation = readCancellation = new CancellationTokenSource();
         try
         {
-            var result = await reader.ReadAsync(browserWindow, cancellation.Token);
+            // The address is read from the browser in front only; behind ClipDock it has to come forward first.
+            if (BrowserWindow.GetForegroundWindow() != source)
+            {
+                BrowserWindow.SetForegroundWindow(source);
+                await Task.Delay(150);
+            }
+            var result = await reader.ReadAsync(source, cancellation.Token);
             if (enabled && !disposed && !cancellation.IsCancellationRequested) receive(result);
         }
         finally { readCancellation = null; busy = false; }

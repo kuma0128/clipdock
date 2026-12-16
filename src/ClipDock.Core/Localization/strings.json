@@ -580,9 +580,9 @@
     "Destino de descarga"
   ],
   "動画は「このページを取り込む」から保存してください。": [
-    "Use Use this page to save the video.",
+    "Use “Use this page” to save the video.",
     "请通过“导入此页面”保存视频。",
-    "Usa Usar esta página para guardar el vídeo."
+    "Usa «Usar esta página» para guardar el vídeo."
   ],
   "動画ページのURL": [
     "Video page URL",
@@ -644,10 +644,10 @@
     "请输入要保存的视频页面网址。",
     "Introduce la URL de la página del vídeo que quieres guardar."
   ],
-  "保存タブをONにして、Chrome / Edgeの上中央にマウスを置いてください。": [
-    "Enable the tab, then hover over the top center of Chrome or Edge.",
-    "启用保存标签，将鼠标移到 Chrome 或 Edge 顶部中央。",
-    "Activa la pestaña y sitúa el cursor en el centro superior de Chrome o Edge."
+  "前面のChrome・Edgeの上中央に表示します。押すと、開いているページのURLを取り込みます。": [
+    "Shown at the top center of Chrome or Edge. Click it to import the page's URL.",
+    "显示在前台 Chrome 或 Edge 的顶部中央。点击即可导入当前页面的网址。",
+    "Aparece en el centro superior de Chrome o Edge. Haz clic para importar la URL de la página."
   ],
   "保存できませんでした": [
     "Download failed",

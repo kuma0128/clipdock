@@ -9,10 +9,13 @@ internal sealed class BrowserAddressReader
 {
     internal const string ManualMessage = "ブラウザーからURLを取得できませんでした。アドレスバーのURLをコピーし、ここに貼り付けてください。";
     private const string EditingMessage = "アドレスバーが編集中です。ページを開いてから取り込むか、URLをここに貼り付けてください。";
+    // Chromium's own name for the address bar control, the same in every display language and in both browsers.
+    private const string AddressClass = "OmniboxViewViews";
+    // Accessible names, for a version that renames the control. They differ by language and have changed between versions.
     private static readonly HashSet<string> AddressNames = new(StringComparer.Ordinal)
     {
         "Address and search bar", "Address bar", "Search or enter web address",
-        "アドレスと検索バー", "アドレス バーと検索バー", "アドレス バー", "検索または Web アドレスを入力"
+        "アドレス検索バー", "アドレスと検索バー", "アドレス バーと検索バー", "アドレス バー", "検索または Web アドレスを入力"
     };
     private int reading;
 
@@ -94,12 +97,18 @@ internal sealed class BrowserAddressReader
                 !current.IsPassword && !current.IsOffscreen && current.IsEnabled)
             {
                 sawToolbarEdit = true;
-                if (AddressNames.Contains(entry.Element.Current.Name))
+                var known = current.ClassName == AddressClass;
+                if (known || AddressNames.Contains(entry.Element.Current.Name))
                 {
                     var bounds = current.BoundingRectangle;
                     if (bounds.Width >= 100 * browser.Scale && bounds.Top >= browser.Top &&
                         bounds.Bottom <= browser.Top + 240 * browser.Scale && bounds.Left >= browser.Left && bounds.Right <= browser.Right)
-                    { candidates.Add(entry.Element); attempt.Candidates = candidates.Count; }
+                    {
+                        // There is one such control per window: nothing else, such as a long bookmarks bar, needs a look.
+                        if (known) candidates.Clear();
+                        candidates.Add(entry.Element); attempt.Candidates = candidates.Count;
+                        if (known) break;
+                    }
                     else rejectedBounds = true;
                 }
             }
