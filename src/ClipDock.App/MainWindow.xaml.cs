@@ -75,6 +75,7 @@ public partial class MainWindow : Window
                 try { File.Delete(file); } catch (IOException) { } catch (UnauthorizedAccessException) { }
         JobList.ItemsSource = library.Jobs;
         library.StateChanged += RefreshSummary;
+        library.ProgressChanged += ShowTaskbarProgress;
         library.Settled += _ => DownloadSettled();
         LoadState();
         ApplyStartupAtLaunch();
@@ -285,7 +286,15 @@ public partial class MainWindow : Window
         EngineButton.IsEnabled = !shuttingDown && !installing && library.ActiveOperations == 0;
         if (!shuttingDown) SaveState();
         RefreshSummary();
+        if (IsVisible && WindowState != WindowState.Minimized) library.MarkSeen();
+        else if (library.TakeNotice() is { } notice) trayIcon.Notify(notice.Title, notice.Message);
         TryApplyUpdate(updateRequested);
+    }
+    private void ShowTaskbarProgress()
+    {
+        var progress = library.OverallProgress;
+        TaskbarProgress.ProgressState = progress is null ? System.Windows.Shell.TaskbarItemProgressState.None : System.Windows.Shell.TaskbarItemProgressState.Normal;
+        TaskbarProgress.ProgressValue = progress ?? 0;
     }
 
     // Only the installed copy updates itself; portable, development and --data-dir runs never do.

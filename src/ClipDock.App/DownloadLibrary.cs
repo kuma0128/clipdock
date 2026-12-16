@@ -15,6 +15,8 @@ public sealed class DownloadLibrary
     public const int MaxHistory = 300;
     private readonly DownloadScheduler scheduler = new();
     private readonly Dictionary<DownloadItem, DownloadOperation> operations = [];
+    // Saved or failed since someone last saw the list.
+    private readonly List<DownloadItem> unseen = [];
     // Items still unfinished at shutdown stay in the saved history even when it is full.
     private readonly HashSet<DownloadItem> closing = [];
 
@@ -25,6 +27,8 @@ public sealed class DownloadLibrary
     public int MaxConcurrency { get => scheduler.MaxConcurrency; set => scheduler.MaxConcurrency = value; }
     // An item changed state: the summary and the filtered list need a refresh.
     public event Action? StateChanged;
+    // OverallProgress may have changed.
+    public event Action? ProgressChanged;
     // A scheduled download has finished, failed or been cancelled; its result is ready to save.
     public event Action<DownloadItem>? Settled;
 
@@ -96,6 +100,7 @@ public sealed class DownloadLibrary
         finally
         {
             operations.Remove(item);
+            if (item.IsCompleted || item.IsFailed) unseen.Add(item);
             Settled?.Invoke(item);
         }
     }
@@ -159,6 +164,22 @@ public sealed class DownloadLibrary
     // The notification area's (menu bar's) tooltip while something is being saved.
     public string QueueText() => Localization.Format($"保存中 {Jobs.Count(j => j.IsBusy)} 件  ·  待機 {Jobs.Count(j => j.State == "queued")} 件");
 
+    // For a window that is out of sight: what came of the saves, told once when nothing is left to wait for.
+    public (string Title, string Message)? TakeNotice()
+    {
+        if (Stopping || HasUnfinished) return null;
+        var ended = unseen.Where(Jobs.Contains).ToList();
+        unseen.Clear();
+        if (ended.Count == 0) return null;
+        var failed = ended.Count(j => j.IsFailed);
+        return (Localization.Text(failed == 0 ? "保存が完了しました" : failed == ended.Count ? "保存できませんでした" : "保存が終わりました"),
+            ended.Count == 1 ? ended[0].Title : Localization.Format($"保存 {ended.Count - failed} 件  ·  失敗 {failed} 件"));
+    }
+    // The list is in sight, so there is nothing to tell.
+    public void MarkSeen() => unseen.Clear();
+
+    // How far the waiting and running saves are together, 0 to 1; null when there are none.
+    public double? OverallProgress => HasUnfinished ? Jobs.Where(j => j.CanCancel).Average(j => j.Percent) / 100 : null;
     public bool HasUnfinished => Jobs.Any(j => j.CanCancel);
     private int UnfinishedCount => Jobs.Count(j => j.CanCancel);
     private bool IsDuplicate(DownloadRequest request) => Jobs.Any(j => j.CanCancel &&
@@ -167,5 +188,6 @@ public sealed class DownloadLibrary
     private void Attach(DownloadItem item) => item.PropertyChanged += (_, args) =>
     {
         if (args.PropertyName == nameof(DownloadItem.State)) StateChanged?.Invoke();
+        if (args.PropertyName is nameof(DownloadItem.State) or nameof(DownloadItem.Percent)) ProgressChanged?.Invoke();
     };
 }

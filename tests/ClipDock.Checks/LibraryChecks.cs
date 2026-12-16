@@ -100,6 +100,29 @@ internal static class LibraryChecks
             finally { Directory.Delete(root, true); }
         });
 
+        check("a window out of sight tells what came of the saves once, when the last one has ended", () => UiThread.Run(async () =>
+        {
+            var library = new DownloadLibrary();
+            var results = new Dictionary<DownloadItem, string>();
+            async Task SaveAsync(params (string Url, string State)[] items)
+            {
+                foreach (var (url, state) in items) results[library.Add(Request(url), output)!] = state;
+                Assert(library.OverallProgress == 0 && library.TakeNotice() is null, "nothing is told while a save is waiting");
+                library.Start((item, _) => { item.Title = new Uri(item.Request.Url).AbsolutePath; item.State = results[item]; return Task.CompletedTask; });
+                while (library.ActiveOperations > 0) await Task.Delay(10);
+            }
+            Assert(library.TakeNotice() is null && library.OverallProgress is null);
+            await SaveAsync(("https://example.com/a", "completed"));
+            Assert(library.TakeNotice() == ("保存が完了しました", "/a") && library.TakeNotice() is null && library.OverallProgress is null);
+            await SaveAsync(("https://example.com/b", "completed"), ("https://example.com/c", "failed"), ("https://example.com/d", "cancelled"));
+            Assert(library.TakeNotice() == ("保存が終わりました", "保存 1 件  ·  失敗 1 件"), "a cancelled save is no news");
+            await SaveAsync(("https://example.com/e", "failed"));
+            Assert(library.TakeNotice() == ("保存できませんでした", "/e"));
+            await SaveAsync(("https://example.com/f", "completed"));
+            library.MarkSeen();
+            Assert(library.TakeNotice() is null, "what was seen in the list is not told again");
+        }));
+
         check("items waiting for the engine say so until they are handed to the queue", () => UiThread.Run(async () =>
         {
             var library = new DownloadLibrary { MaxConcurrency = 1 };

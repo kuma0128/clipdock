@@ -105,6 +105,8 @@ public partial class MainWindow : Window
         // The sign-in session lives in this window, so it is read the first time the window opens.
         Opened += async (_, _) =>
         {
+            // Ready to paste a URL as soon as the window is there.
+            if (!SettingsLayer.IsVisible) UrlInput.Focus();
             if (statusRead || App.SmokeResultFile is not null) return;
             statusRead = true;
             try { await browserSession.RefreshStatusAsync(); }
