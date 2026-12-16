@@ -1,30 +1,68 @@
+using System.Text.RegularExpressions;
+using Localization = ClipDock.Core.Localization;
+
 namespace ClipDock.App;
 
-public static class DownloadFailure
+// Says in the display language what a failed save means and what to do next, above the engine's own words. The engine
+// reports in English and with advice for its command line; its message stays below, since it names the exact cause.
+public static partial class DownloadFailure
 {
     private const string TwitterHint = "Xの動画情報を取得できませんでした。ログインや投稿の公開条件が影響する場合があります。「ログイン」からClipDock内でXにログインし、「この保存にログイン情報を使う」をONにして再試行してください。接続済みならログインし直すか、ClipDockを開き直して保存エンジンを更新してください。";
 
+    // The first cause with a matching phrase applies, so the more specific ones come first.
+    private static readonly (string Hint, string[] Phrases)[] Causes =
+    [
+        ("保存先の空き容量が足りません。空きを増やすか、「保存先を変更」で別の場所を選んでから保存し直してください。",
+            ["No space left on device", "[Errno 28]", "[WinError 112]"]),
+        ("DRM（コピー防止）で保護された動画のため、保存できません。", [" DRM"]),
+        ("お住まいの地域からは視聴できない動画です。", ["in your country", "from your location", "geo restriction", "geo-restrict"]),
+        ("まだ始まっていない配信・プレミア公開です。始まってから再試行してください。", ["live event will begin", "Premieres in", "Premiere will begin"]),
+        ("ログインが必要な動画です。「ログイン」からサイトにサインインし、「この保存にログイン情報を使う」をONにして再試行してください。",
+            ["Sign in to", "Sign in if", "--cookies", "login required", "need to log in", "Private video", "members-only", "registered users", "requires authentication", "HTTP Error 401"]),
+        ("短い間にアクセスが集中したため、サイトに制限されています。時間をおいて再試行してください。", ["HTTP Error 429", "Too Many Requests", "rate-limit", "rate limit"]),
+        ("サイトに接続を拒否されました。時間をおいて再試行してください。ログインが必要なサイトなら、「ログイン」からサインインしてください。", ["HTTP Error 403", "IP address is blocked"]),
+        ("動画が見つかりません。削除や非公開になっていないか、ブラウザーでページを開いて確認してください。",
+            ["HTTP Error 404", "HTTP Error 410", "video is unavailable", "Video unavailable", "has been removed", "no longer available", "been terminated", "does not exist"]),
+        ("このページからの保存には対応していません。動画そのもののページのURLか確認してください。", ["Unsupported URL"]),
+        ("サイトに接続できませんでした。インターネット接続とURLを確認して、再試行してください。",
+            ["getaddrinfo failed", "Failed to resolve", "timed out", "Connection refused", "Connection reset", "Connection aborted", "Network is unreachable", "RemoteDisconnected", "TransportError", "HTTP Error 5"]),
+        ("動画の情報を読み取れませんでした。サイトの変更が原因のことがあります。ClipDockを開き直すと、保存エンジンの更新を確認します。",
+            ["No video formats found", "Requested format is not available", "Unable to extract", "Failed to extract", "please report this issue"])
+    ];
+
+    // Advice for the engine's command line, and the second copy of a network error.
+    [GeneratedRegex(@"(;? ?please report this issue on .*| ?Use --cookies-from-browser or --cookies .*| \(caused by .*\))$", RegexOptions.IgnoreCase | RegexOptions.Multiline)]
+    private static partial Regex EngineAdvice();
+
     public static string Describe(string? url, string? detail)
     {
-        detail ??= "";
-        if (!detail.Contains("No video could be found in this tweet", StringComparison.OrdinalIgnoreCase) ||
-            !Uri.TryCreate(url, UriKind.Absolute, out var page) || page.Scheme is not ("http" or "https"))
-            return detail;
+        var message = WithoutHints(detail ?? "");
+        var lines = message.Split('\n');
+        var errors = lines.Where(line => line.StartsWith("ERROR:", StringComparison.Ordinal)).ToArray();
+        // Warnings on the way to an error are not what went wrong.
+        if (errors.Length > 0) message = string.Join('\n', lines.Where(line => !line.StartsWith("WARNING:", StringComparison.Ordinal)));
+        var hint = Hint(url, errors.Length > 0 ? string.Join('\n', errors) : message);
+        return hint is null ? message : Localization.Text(hint) + "\n" + EngineAdvice().Replace(message, "");
+    }
 
-        var host = page.Host;
-        if (host.Equals("x.com", StringComparison.OrdinalIgnoreCase) || host.EndsWith(".x.com", StringComparison.OrdinalIgnoreCase) ||
-            host.Equals("twitter.com", StringComparison.OrdinalIgnoreCase) || host.EndsWith(".twitter.com", StringComparison.OrdinalIgnoreCase))
-        {
-            foreach (var language in ClipDock.Core.Localization.Languages)
-            {
-                var hint = ClipDock.Core.Localization.Text(TwitterHint, language) + "\n";
-                while (detail.StartsWith(hint, StringComparison.Ordinal)) detail = detail[hint.Length..];
-            }
-            while (detail.StartsWith("Xの動画情報を取得できませんでした。", StringComparison.Ordinal) && detail.IndexOf('\n') is var newline && newline >= 0)
-                detail = detail[(newline + 1)..];
-            return ClipDock.Core.Localization.Text(TwitterHint) + "\n" + detail;
-        }
+    private static string? Hint(string? url, string error)
+    {
+        bool Says(string phrase) => error.Contains(phrase, StringComparison.OrdinalIgnoreCase);
+        if (Says("No video could be found in this tweet")) return IsTwitter(url) ? TwitterHint : null;
+        return Causes.FirstOrDefault(cause => cause.Phrases.Any(Says)).Hint;
+    }
 
+    private static bool IsTwitter(string? url) => Uri.TryCreate(url, UriKind.Absolute, out var page) && page.Scheme is "http" or "https" &&
+        (ClipDock.Core.SiteSessionScope.IsDomain(page.Host, "x.com") || ClipDock.Core.SiteSessionScope.IsDomain(page.Host, "twitter.com"));
+
+    // History keeps the described message, possibly in another display language or from an older version.
+    private static string WithoutHints(string detail)
+    {
+        var hints = Causes.Select(cause => cause.Hint).Append(TwitterHint)
+            .SelectMany(hint => Localization.Languages.Select(language => Localization.Text(hint, language) + "\n")).ToArray();
+        while (hints.FirstOrDefault(hint => detail.StartsWith(hint, StringComparison.Ordinal)) is { } hint) detail = detail[hint.Length..];
+        while (detail.StartsWith("Xの動画情報を取得できませんでした。", StringComparison.Ordinal) && detail.IndexOf('\n') is var newline && newline >= 0)
+            detail = detail[(newline + 1)..];
         return detail;
     }
 }

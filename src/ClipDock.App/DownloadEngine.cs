@@ -90,7 +90,7 @@ public static partial class DownloadEngine
             await process.WaitForExitAsync(CancellationToken.None);
             await Task.WhenAll(stdout, stderr);
             ct.ThrowIfCancellationRequested();
-            if (process.ExitCode != 0) throw new IOException(errors.Count > 0 ? string.Join("\n", errors) : ClipDock.Core.Localization.Text("動画を取得できませんでした。ページを再読み込みして、もう一度送信してください。"));
+            if (process.ExitCode != 0) throw new IOException(errors.Count > 0 ? string.Join("\n", errors) : ClipDock.Core.Localization.Text("動画を取得できませんでした。URLを確認して、再試行してください。"));
             if (resultPath is null || !DownloadPlan.IsOutputFile(resultPath, item.OutputDirectory, request.Format) || !File.Exists(resultPath))
                 throw new IOException(ClipDock.Core.Localization.Text("このURLから保存できる動画が見つかりませんでした。動画そのもののページのURLを入力してください。"));
             finish = () => { item.FilePath = resultPath; item.Percent = 100; item.State = "completed"; item.Detail = Path.GetFileName(resultPath); };

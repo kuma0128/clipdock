@@ -264,9 +264,52 @@ Check("X failure guidance leaves other errors and unrelated or malformed URLs un
     const string error = "ERROR: No video could be found in this tweet";
     foreach (var url in new string?[] { "https://example.com/video", "https://x.com.example.com/video", "https://nottwitter.com/video", "file://x.com/video", "not a URL", "", null })
         Assert(DownloadFailure.Describe(url, error) == error);
-    foreach (var detail in new[] { "HTTP Error 403: Forbidden", "一時ログイン情報を削除できませんでした。", "", "ERROR: Requested tweet is unavailable" })
+    foreach (var detail in new[] { "一時ログイン情報を削除できませんでした。", "", "ERROR: Requested tweet is unavailable" })
         Assert(DownloadFailure.Describe("https://x.com/example/status/123", detail) == detail);
     Assert(DownloadFailure.Describe("https://x.com/example/status/123", null) == "");
+});
+Check("a failed save says what to do in the display language, above the engine's own words and once only", () =>
+{
+    const string cookies = " Use --cookies-from-browser or --cookies for the authentication. See  https://github.com/yt-dlp/yt-dlp/wiki/FAQ  for how to manually pass cookies";
+    // Messages of yt-dlp 2026.12.12, as the engine leaves them (URL queries removed).
+    var cases = new (string Hint, string Error, string Shown)[]
+    {
+        ("ログインが必要な動画です。", "WARNING: [youtube] a: This video is age-restricted\nERROR: [youtube] a: Sign in to confirm your age. This video may be inappropriate for some users." + cookies,
+            "ERROR: [youtube] a: Sign in to confirm your age. This video may be inappropriate for some users."),
+        ("ログインが必要な動画です。", "ERROR: [youtube] a: Sign in to confirm you’re not a bot." + cookies, "ERROR: [youtube] a: Sign in to confirm you’re not a bot."),
+        ("ログインが必要な動画です。", "ERROR: [youtube] a: Private video. Sign in if you've been granted access to this video", "ERROR: [youtube] a: Private video. Sign in if you've been granted access to this video"),
+        ("お住まいの地域からは", "ERROR: [youtube] a: Video unavailable. The uploader has not made this video available in your country", "ERROR: [youtube] a: Video unavailable. The uploader has not made this video available in your country"),
+        ("動画が見つかりません。", "ERROR: [youtube] a: This video is unavailable", "ERROR: [youtube] a: This video is unavailable"),
+        ("動画が見つかりません。", "ERROR: [vimeo] 1: Unable to download webpage: HTTP Error 404: Not Found (caused by <HTTPError 404: Not Found>)", "ERROR: [vimeo] 1: Unable to download webpage: HTTP Error 404: Not Found"),
+        ("サイトに接続を拒否されました。", "ERROR: [generic] a: Unable to download webpage: HTTP Error 403: Forbidden (caused by <HTTPError 403: Forbidden>)", "ERROR: [generic] a: Unable to download webpage: HTTP Error 403: Forbidden"),
+        ("サイトに接続を拒否されました。", "ERROR: [TikTok] 1: Your IP address is blocked from accessing this post", "ERROR: [TikTok] 1: Your IP address is blocked from accessing this post"),
+        ("短い間にアクセスが集中した", "ERROR: [generic] a: Unable to download webpage: HTTP Error 429: Too Many Requests", "ERROR: [generic] a: Unable to download webpage: HTTP Error 429: Too Many Requests"),
+        ("このページからの保存には対応していません。", "WARNING: [generic] Falling back on generic information extractor\nERROR: Unsupported URL: https://example.com/", "ERROR: Unsupported URL: https://example.com/"),
+        ("サイトに接続できませんでした。", "ERROR: [generic] a: Unable to download webpage: Failed to resolve 'a.example' ([Errno 11001] getaddrinfo failed) (caused by TransportError(\"Failed to resolve\"))", "ERROR: [generic] a: Unable to download webpage: Failed to resolve 'a.example' ([Errno 11001] getaddrinfo failed)"),
+        ("動画の情報を読み取れませんでした。", "ERROR: [Instagram] a: No video formats found!; please report this issue on  https://github.com/yt-dlp/yt-dlp/issues , filling out the appropriate issue template.", "ERROR: [Instagram] a: No video formats found!"),
+        ("保存先の空き容量が足りません。", "ERROR: unable to write data: [Errno 28] No space left on device", "ERROR: unable to write data: [Errno 28] No space left on device"),
+        ("DRM（コピー防止）で保護された", "ERROR: [a] b: This video is DRM protected", "ERROR: [a] b: This video is DRM protected"),
+        ("まだ始まっていない配信", "ERROR: [youtube] a: This live event will begin in 3 hours.", "ERROR: [youtube] a: This live event will begin in 3 hours.")
+    };
+    try
+    {
+        foreach (var (hint, error, shown) in cases)
+        {
+            var detail = DownloadFailure.Describe("https://example.com/v", error);
+            Assert(detail.StartsWith(hint, StringComparison.Ordinal) && detail.EndsWith("\n" + shown, StringComparison.Ordinal) && detail.Count(c => c == '\n') == 1, detail);
+            Assert(DownloadFailure.Describe("https://example.com/v", detail) == detail);
+            // Saved history opened in another display language.
+            Localization.Initialize("en");
+            var english = DownloadFailure.Describe("https://example.com/v", detail);
+            Assert(!english.Contains(hint) && english.EndsWith("\n" + shown, StringComparison.Ordinal) && english.Count(c => c == '\n') == 1, english);
+            Localization.Initialize("ja");
+            Assert(DownloadFailure.Describe("https://example.com/v", english) == detail);
+        }
+    }
+    finally { Localization.Initialize("ja"); }
+    // ClipDock's own messages and unknown engine errors are shown as they are.
+    foreach (var detail in new[] { "このURLから保存できる動画が見つかりませんでした。動画そのもののページのURLを入力してください。", "ERROR: [a] b: Something new happened" })
+        Assert(DownloadFailure.Describe("https://example.com/v", detail) == detail);
 });
 Check("invalid referer and header controls are removed", () =>
 {
