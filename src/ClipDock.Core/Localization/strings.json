@@ -903,5 +903,10 @@
     "Updates when saving finishes",
     "保存完成后更新",
     "Se actualizará al terminar de guardar"
+  ],
+  "保存エンジンの準備が終わると自動で始まります": [
+    "Starts by itself once the download engine is ready",
+    "下载引擎准备好后自动开始",
+    "Empezará sola cuando el motor de descarga esté listo"
   ]
 }

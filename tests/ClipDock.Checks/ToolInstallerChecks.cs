@@ -79,17 +79,42 @@ internal static class ToolInstallerChecks
         {
             using var fixture = new Fixture();
             await fixture.InstallAsync();
-            var oldYtDlp = await File.ReadAllBytesAsync(Path.Combine(fixture.Destination, "yt-dlp.exe"));
-            fixture.Releases["yt-dlp/FFmpeg-Builds"].Update("second");
+            var oldFfmpeg = await File.ReadAllBytesAsync(Path.Combine(fixture.Destination, "ffmpeg.exe"));
+            fixture.Releases["yt-dlp/yt-dlp"].Update("second");
             fixture.Reset();
             await fixture.InstallAsync();
-            Assert(fixture.AssetRequests.SequenceEqual(["ffmpeg-master-latest-win64-gpl.zip"]));
-            Assert((await File.ReadAllTextAsync(Path.Combine(fixture.Destination, "ffmpeg.exe"))).Contains("second"));
-            var unchangedYtDlp = await File.ReadAllBytesAsync(Path.Combine(fixture.Destination, "yt-dlp.exe"));
-            Assert(oldYtDlp.SequenceEqual(unchangedYtDlp));
+            Assert(fixture.AssetRequests.SequenceEqual(["yt-dlp.exe"]));
+            Assert((await File.ReadAllTextAsync(Path.Combine(fixture.Destination, "yt-dlp.exe"))).Contains("second"));
+            var unchangedFfmpeg = await File.ReadAllBytesAsync(Path.Combine(fixture.Destination, "ffmpeg.exe"));
+            Assert(oldFfmpeg.SequenceEqual(unchangedFfmpeg));
             fixture.Reset();
             await fixture.InstallAsync();
             Assert(fixture.AssetRequests.Count == 0);
+        });
+
+        Async("the daily FFmpeg build is fetched once in 30 days, and at once when the installed one is damaged", async () =>
+        {
+            using var fixture = new Fixture();
+            string Ffmpeg() => File.ReadAllText(Path.Combine(fixture.Destination, "ffmpeg.exe"));
+            async Task<List<string>> InstallAfterAsync(double days)
+            {
+                fixture.Reset();
+                await fixture.InstallAsync(days);
+                return fixture.AssetRequests;
+            }
+            await fixture.InstallAsync();
+            fixture.Releases["yt-dlp/FFmpeg-Builds"].Update("second");
+            Assert((await InstallAfterAsync(1)).Count == 0 && Ffmpeg().Contains("first"));
+            // An update of another component does not restart the 30 days.
+            fixture.Releases["yt-dlp/yt-dlp"].Update("second");
+            Assert((await InstallAfterAsync(20)).SequenceEqual(["yt-dlp.exe"]) && Ffmpeg().Contains("first"));
+            Assert((await InstallAfterAsync(31)).SequenceEqual(["ffmpeg-master-latest-win64-gpl.zip"]) && Ffmpeg().Contains("second"));
+            fixture.Releases["yt-dlp/FFmpeg-Builds"].Update("third");
+            File.WriteAllText(Path.Combine(fixture.Destination, "ffprobe.exe"), "damaged");
+            Assert((await InstallAfterAsync(32)).SequenceEqual(["ffmpeg-master-latest-win64-gpl.zip"]) && Ffmpeg().Contains("third"));
+            // A clock that was wrong at the last install must not keep an old build for good.
+            fixture.Releases["yt-dlp/FFmpeg-Builds"].Update("fourth");
+            Assert((await InstallAfterAsync(0)).Count == 1 && Ffmpeg().Contains("fourth"));
         });
 
         Async("legacy version labels without verified file hashes require one repair before reuse", async () =>
@@ -221,7 +246,9 @@ internal static class ToolInstallerChecks
             foreach (var release in Releases.Values) release.Update("first");
             client = new HttpClient(new Handler(this));
         }
-        public Task InstallAsync() => ToolInstaller.InstallWithClientAsync(Destination, client, this);
+        // One day for the whole check unless it moves on, so unchanged files are compared byte for byte, versions.json included.
+        public DateTimeOffset Today { get; } = DateTimeOffset.UtcNow;
+        public Task InstallAsync(double daysLater = 0) => ToolInstaller.InstallWithClientAsync(Destination, client, this, clock: Today.AddDays(daysLater));
         public void Reset() { Requests.Clear(); Messages.Clear(); }
         public void Report(string value) => Messages.Add(value);
         public Dictionary<string, (string Hash, DateTime Written)> Snapshot() => Directory.EnumerateFiles(Destination, "*", SearchOption.AllDirectories)

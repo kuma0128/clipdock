@@ -276,6 +276,7 @@ public partial class MainWindow : Window
 
     private void StartQueue()
     {
+        if (installing) library.ExplainEngineWait();
         var tools = ToolInstaller.FindTools();
         if (shuttingDown || installing || !ToolInstaller.IsReady(tools)) return;
         library.Start((item, ct) => DownloadEngine.RunAsync(item, tools, action => Dispatcher.UIThread.Invoke(action), ct,

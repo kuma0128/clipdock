@@ -69,10 +69,18 @@ public sealed class DownloadLibrary
         if (Stopping) return;
         foreach (var item in Jobs.Reverse().Where(j => j.State == "queued" && !IsScheduled(j)).ToList())
         {
+            if (item.Detail == EngineWait) item.Detail = Localization.Text("順番を待っています");
             var operation = scheduler.Enqueue(ct => run(item, ct));
             operations.Add(item, operation);
             _ = ObserveAsync(item, operation);
         }
+    }
+
+    // Nothing starts while the engine is fetched or updated; the items that wait for it say so.
+    private static string EngineWait => Localization.Text("保存エンジンの準備が終わると自動で始まります");
+    public void ExplainEngineWait()
+    {
+        foreach (var item in Jobs.Where(j => j.State == "queued" && !IsScheduled(j))) item.Detail = EngineWait;
     }
 
     private async Task ObserveAsync(DownloadItem item, DownloadOperation operation)

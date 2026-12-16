@@ -100,6 +100,24 @@ internal static class LibraryChecks
             finally { Directory.Delete(root, true); }
         });
 
+        check("items waiting for the engine say so until they are handed to the queue", () => UiThread.Run(async () =>
+        {
+            var library = new DownloadLibrary { MaxConcurrency = 1 };
+            var first = library.Add(Request("https://example.com/a"), output)!;
+            var second = library.Add(Request("https://example.com/b"), output)!;
+            var ordinary = first.Detail;
+            library.ExplainEngineWait();
+            Assert(first.Detail != ordinary && second.Detail == first.Detail && first.State == "queued");
+            var release = Signal();
+            library.Start((_, _) => release.Task);
+            Assert(second.Detail == ordinary, "behind another save the item waits for its turn");
+            library.ExplainEngineWait();
+            Assert(second.Detail == ordinary, "an item already handed to the queue does not wait for the engine");
+            library.Cancel(second);
+            release.SetResult();
+            while (library.ActiveOperations > 0) await Task.Delay(10);
+        }));
+
         check("scheduled downloads start oldest first, settle once each, and cancel or interrupt as the window expects", () => UiThread.Run(async () =>
         {
             var library = new DownloadLibrary { MaxConcurrency = 1 };

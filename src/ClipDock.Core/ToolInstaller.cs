@@ -17,13 +17,18 @@ public static class ToolInstaller
     private static readonly Component[] Components = OperatingSystem.IsMacOS() ? MacComponents() :
     [
         new("yt-dlp/yt-dlp", "yt-dlp.exe", ["yt-dlp.exe"], ["LICENSE", "THIRD_PARTY_LICENSES.txt"]),
-        new("yt-dlp/FFmpeg-Builds", "ffmpeg-master-latest-win64-gpl.zip", ["ffmpeg.exe", "ffprobe.exe"], []),
+        new("yt-dlp/FFmpeg-Builds", "ffmpeg-master-latest-win64-gpl.zip", ["ffmpeg.exe", "ffprobe.exe"], [], KeepFor: TimeSpan.FromDays(30)),
         new("denoland/deno", "deno-x86_64-pc-windows-msvc.zip", ["deno.exe"], ["LICENSE.md"])
     ];
     // Folder: the license folder name when one repository supplies more than one component.
     // ReleaseLicenses: license files are assets of the same release instead of files in the tagged source tree.
-    private sealed record Component(string Repository, string Asset, string[] Names, string[] Licenses, string? Folder = null, bool ReleaseLicenses = false)
+    // KeepFor: how long an intact copy is kept although the release has a newer build. The FFmpeg release is rebuilt every
+    // day (about 200 MB) without anything a save needs; yt-dlp, which follows changes of the sites, is always the latest.
+    private sealed record Component(string Repository, string Asset, string[] Names, string[] Licenses, string? Folder = null, bool ReleaseLicenses = false,
+        TimeSpan? KeepFor = null)
     {
+        public bool Keeps(InstalledComponent installed, DateTimeOffset now) =>
+            KeepFor is { } time && installed.InstalledAt is { } since && since <= now && now - since < time;
         public string LicenseFolder => "licenses/" + (Folder ?? Repository.Replace('/', '-'));
         public string LicenseUrl(string tag, string file) => ReleaseLicenses
             ? $"https://github.com/{Repository}/releases/download/{Uri.EscapeDataString(tag)}/{file}"
@@ -46,7 +51,7 @@ public static class ToolInstaller
         ];
     }
     private sealed record InstalledComponent(string Repository, string Tag, string Asset, string Url, string Sha256,
-        Dictionary<string, string>? Files = null);
+        Dictionary<string, string>? Files = null, DateTimeOffset? InstalledAt = null);
     static ToolInstaller() => Client.DefaultRequestHeaders.UserAgent.ParseAdd($"ClipDock/{typeof(ToolInstaller).Assembly.GetName().Version!.ToString(3)}");
 
     public static bool IsReady(string path) => Executables.All(name => File.Exists(Path.Combine(path, name)));
@@ -55,8 +60,9 @@ public static class ToolInstaller
     public static Task InstallAsync(string destination, IProgress<string>? progress = null, CancellationToken ct = default)
         => InstallWithClientAsync(destination, Client, progress, ct);
 
-    internal static async Task InstallWithClientAsync(string destination, HttpClient client, IProgress<string>? progress = null, CancellationToken ct = default)
+    internal static async Task InstallWithClientAsync(string destination, HttpClient client, IProgress<string>? progress = null, CancellationToken ct = default, DateTimeOffset? clock = null)
     {
+        var now = clock ?? DateTimeOffset.UtcNow;
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
         deadline.CancelAfter(TimeSpan.FromMinutes(20));
         ct = deadline.Token;
@@ -76,11 +82,11 @@ public static class ToolInstaller
             var release = await ReadReleaseAsync(component, client, ct);
             var previous = installed.Where(v => v.Repository == component.Repository && v.Asset == component.Asset).ToArray();
             var reusable = previous.Length == 1 && previous[0].Tag == release.Tag &&
-                release.Sha256.Equals(previous[0].Sha256, StringComparison.OrdinalIgnoreCase) &&
+                (release.Sha256.Equals(previous[0].Sha256, StringComparison.OrdinalIgnoreCase) || component.Keeps(previous[0], now)) &&
                 await VerifyInstalledAsync(destination, component, previous[0].Files, ct);
             if (reusable)
             {
-                release = release with { Files = previous[0].Files };
+                release = previous[0];
                 progress?.Report(ClipDock.Core.Localization.Format($"{component.Asset} は最新版です。"));
             }
             plans.Add((component, release, reusable));
@@ -100,7 +106,7 @@ public static class ToolInstaller
             foreach (var (component, release, reuse) in plans)
                 versions.Add(reuse
                     ? await CopyInstalledAsync(destination, staging, release, ct)
-                    : await DownloadComponentAsync(staging, component, release, client, progress, ct));
+                    : await DownloadComponentAsync(staging, component, release, client, progress, ct) with { InstalledAt = now });
             await File.WriteAllTextAsync(Path.Combine(staging, "versions.json"), JsonSerializer.Serialize(versions, Json.Options), ct);
             ct.ThrowIfCancellationRequested();
             PromoteStagedPackage(staging, destination);
