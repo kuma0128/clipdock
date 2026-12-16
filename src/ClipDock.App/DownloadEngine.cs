@@ -28,6 +28,13 @@ public static partial class DownloadEngine
         return $"{(int)time.TotalHours:00}:{time.Minutes:00}:{time.Seconds:00}";
     }
 
+    // "[download] Got error: ... Retrying (1/8)..." and "... Retrying fragment 6 (1/6)...".
+    [GeneratedRegex(@"^\[download\] (?:Got error: )?(.*?)\.? ?Retrying(?: fragment \d+)? \(\d+/\d+\)")]
+    private static partial Regex RetryPattern();
+    // After the last attempt: an empty "ERROR:" line, then "[download] Got error: ... Giving up after 8 retries".
+    [GeneratedRegex(@"^\[download\] Got error: (.*?)\.? ?Giving up after \d+ retries")]
+    private static partial Regex GaveUpPattern();
+
     public static async Task RunAsync(DownloadItem item, string tools, Action<Action> dispatch, CancellationToken ct,
         Func<DownloadRequest, CancellationToken, Task<SessionCookieFile?>>? sessionProvider = null)
     {
@@ -38,6 +45,7 @@ public static partial class DownloadEngine
         var titled = false;
         var engineTemp = Path.Combine(AppPaths.EngineTemp, item.Id);
         var (pictures, problems) = (0, 0);
+        var interruption = "";
         var progressTracker = new DownloadProgressTracker();
         // The videos of a page are saved one by one: say how many are there already, as a retry only fetches the others.
         string Partly() => results.Count == 0 || progressTracker.Entries == 1 ? "" :
@@ -106,28 +114,33 @@ public static partial class DownloadEngine
                     {
                         try { if (JsonSerializer.Deserialize<string>(line[14..]) is { } path && !results.Contains(path)) results.Add(path); } catch (JsonException) { }
                     }
-                    // "[download] Got error: ... Retrying (1/8)...": without a word the bar would just stand still.
-                    else if (line.StartsWith("[download] ", StringComparison.Ordinal) && line.Contains("Retrying (", StringComparison.Ordinal))
+                    // Without a word the bar would just stand still.
+                    else if (RetryPattern().Match(line) is { Success: true } retry)
+                    {
+                        interruption = retry.Groups[1].Value;
                         dispatch(() => item.Detail = position + ClipDock.Core.Localization.Text("通信が途切れました。再接続しています…"));
+                    }
                     else return false;
                     return true;
                 }
             }
+            // Do not retain signed URL query strings in the diagnostic history.
+            string Safe(string line) => UrlPattern().Replace(session?.Redact(line) ?? line, match => Uri.TryCreate(match.Value, UriKind.Absolute, out var u) ? u.GetLeftPart(UriPartial.Path) : "[URL]");
             async Task ReadOutput()
             {
                 while (await process.StandardOutput.ReadLineAsync() is { } line) HandleLine(line);
             }
             async Task ReadErrors()
             {
-                while (await process.StandardError.ReadLineAsync() is { } line)
+                while (await process.StandardError.ReadLineAsync() is { } text)
                 {
+                    var line = text;
                     // yt-dlp may route progress to stderr when --print is in use.
-                    if (HandleLine(line) || string.IsNullOrWhiteSpace(line)) continue;
+                    if (HandleLine(line) || string.IsNullOrWhiteSpace(line) || line.Trim() == "ERROR:") continue;
+                    if (GaveUpPattern().Match(line) is { Success: true } gaveUp) line = "ERROR: " + gaveUp.Groups[1].Value;
                     if (line.StartsWith("ERROR:", StringComparison.Ordinal))
                         if (line.Contains("No video formats found", StringComparison.OrdinalIgnoreCase)) pictures++; else problems++;
-                    // Do not retain signed URL query strings in the diagnostic history.
-                    var safe = UrlPattern().Replace(session?.Redact(line) ?? line, match => Uri.TryCreate(match.Value, UriKind.Absolute, out var u) ? u.GetLeftPart(UriPartial.Path) : "[URL]");
-                    errors.Enqueue(DownloadRequest.CleanText(safe, 500));
+                    errors.Enqueue(DownloadRequest.CleanText(Safe(line), 500));
                     while (errors.Count > 6) errors.Dequeue();
                 }
             }
@@ -140,6 +153,12 @@ public static partial class DownloadEngine
             // The pictures of a post that holds pictures and videos are reported as videos without a format. With every video
             // saved nothing is missing, and a retry could only end the same way.
             var onlyPictures = results.Count > 0 && pictures > 0 && problems == 0;
+            // Once a piece could not be fetched, the engine only complains that its file is missing. The reason was told before.
+            if (interruption.Length > 0 && errors.Any(error => error.Contains(".part-Frag", StringComparison.Ordinal)))
+            {
+                errors.Clear();
+                errors.Enqueue(DownloadRequest.CleanText("ERROR: " + Safe(interruption), 500));
+            }
             if (process.ExitCode != 0 && !onlyPictures) throw new IOException(errors.Count > 0 ? string.Join("\n", errors) : ClipDock.Core.Localization.Text("動画を取得できませんでした。URLを確認して、再試行してください。"));
             if (results.Count == 0)
                 throw new IOException(ClipDock.Core.Localization.Text("このURLから保存できる動画が見つかりませんでした。動画そのもののページのURLを入力してください。"));

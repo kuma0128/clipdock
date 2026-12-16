@@ -162,14 +162,19 @@ public static class ToolInstaller
         Directory.CreateDirectory(folder);
         var file = Path.Combine(folder, DownloadName(release));
         long Length() => File.Exists(file) ? new FileInfo(file).Length : 0;
+        long furthest = Length();
         for (var failures = 0; ;)
         {
             var before = Length();
             try { await ReceiveAsync(before); break; }
+            // Something on the way, such as a proxy, refuses to continue a file: take it from the start.
+            catch (HttpRequestException ex) when (before > 0 && ex.StatusCode is >= System.Net.HttpStatusCode.BadRequest and < System.Net.HttpStatusCode.InternalServerError) { File.Delete(file); }
             catch (Exception ex) when (!ct.IsCancellationRequested && (ex is IOException or OperationCanceledException ||
                 ex is HttpRequestException { StatusCode: null or >= System.Net.HttpStatusCode.InternalServerError }))
             {
-                failures = Length() > before ? 1 : failures + 1;
+                // Only getting further than ever before counts: a server that always starts over would go on for ever.
+                failures = Length() > furthest ? 1 : failures + 1;
+                furthest = Math.Max(furthest, Length());
                 if (failures >= 5) throw;
                 await Task.Delay(Pause * failures, ct);
             }

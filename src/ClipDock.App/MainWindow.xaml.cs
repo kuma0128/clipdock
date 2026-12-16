@@ -26,6 +26,10 @@ public partial class MainWindow : Window
     private bool engineTried;
     // The launch-time update of an engine that already works: it reports nothing and never asks before closing.
     private bool updatingQuietly;
+    // A save waits for that update. It gets a moment to finish, as a new yt-dlp may be what the save needs; the rest is
+    // fetched later, from where it stopped.
+    private bool updateGivesWay;
+    private static readonly TimeSpan UpdateGrace = TimeSpan.FromSeconds(20);
     private bool shuttingDown;
     private bool allowClose;
     private readonly BrowserOverlay browserOverlay;
@@ -274,6 +278,7 @@ public partial class MainWindow : Window
     private void StartQueue()
     {
         if (installing) library.ExplainEngineWait();
+        if (installing && updatingQuietly && !updateGivesWay && library.HasUnfinished) { updateGivesWay = true; installCancellation?.CancelAfter(UpdateGrace); }
         var tools = ToolInstaller.FindTools();
         if (shuttingDown || installing || !ToolInstaller.IsReady(tools)) return;
         library.Start((item, ct) => DownloadEngine.RunAsync(item, tools, action => Dispatcher.Invoke(action), ct,
@@ -530,7 +535,7 @@ public partial class MainWindow : Window
     private async Task InstallEngineAsync()
     {
         var quiet = updatingQuietly = ToolInstaller.IsReady(ToolInstaller.FindTools());
-        installing = true; EngineButton.IsEnabled = false;
+        installing = true; updateGivesWay = false; EngineButton.IsEnabled = false;
         if (!quiet)
         {
             SetupText.Text = ClipDock.Core.Localization.Text("初期セットアップ中です。保存エンジンを取得しています…");
@@ -547,7 +552,7 @@ public partial class MainWindow : Window
             var progress = new Progress<string>(message =>
             {
                 if (installCancellation != cancellation) return;
-                if (quiet) { EngineStatus.Text = message; cancellation.CancelAfter(patience); }
+                if (quiet) { EngineStatus.Text = message; if (!updateGivesWay) cancellation.CancelAfter(patience); }
                 else SetupText.Text = ClipDock.Core.Localization.Text("初期セットアップ中: ") + message;
             });
             // Away from the window's thread: unpacking and copying hundreds of megabytes would freeze it.

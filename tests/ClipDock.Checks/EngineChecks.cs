@@ -49,6 +49,17 @@ internal static class EngineChecks
               printf 'CLIPDOCK_FILE "%s"\n' "$file"
             done
             exit $failed ;;
+          */lost)
+            echo 'CLIPDOCK_PROGRESS {"downloaded_bytes":50,"total_bytes":100,"status":"downloading","filename":"clip"}'
+            echo "[download] Got error: ('Connection aborted.', RemoteDisconnected('closed')). Retrying fragment 6 (1/6)..."
+            echo 'ERROR: ' >&2
+            echo "[download] Got error: ('Connection aborted.', RemoteDisconnected('closed')). Giving up after 8 retries" >&2
+            echo 'ERROR: fragment 6 not found, unable to continue' >&2
+            exit 1 ;;
+          */missing-piece)
+            echo '[download] Got error: HTTP Error 403: Forbidden. Retrying fragment 6 (1/6)...'
+            echo "ERROR: unable to open for reading: [Errno 2] No such file or directory: 'clip.mp4.part-Frag6'" >&2
+            exit 1 ;;
           */outside)
             printf 'CLIPDOCK_FILE "%s"\n' "/tmp/elsewhere.mp4" ;;
           */slow)
@@ -97,6 +108,15 @@ internal static class EngineChecks
             var (item, _, _) = await fixture.RunAsync("unreadable");
             Assert(item.State == "completed", $"{item.State}: {item.Title} {item.Detail}");
             Assert(Directory.Exists(AppPaths.EngineTemp) && !Directory.EnumerateFileSystemEntries(AppPaths.EngineTemp).Any());
+        });
+
+        Async("a piece that cannot be fetched is explained by its cause, not by the file that is missing then", async fixture =>
+        {
+            var (item, _, _) = await fixture.RunAsync("lost");
+            Assert(item.State == "failed" && item.Detail == "サイトに接続できませんでした。インターネット接続とURLを確認して、再試行してください。\n" +
+                "ERROR: ('Connection aborted.', RemoteDisconnected('closed'))\nERROR: fragment 6 not found, unable to continue", item.Detail);
+            (item, _, _) = await fixture.RunAsync("missing-piece");
+            Assert(item.Detail.StartsWith("サイトに接続を拒否されました。") && item.Detail.EndsWith("\nERROR: HTTP Error 403: Forbidden"), item.Detail);
         });
 
         Async("an engine error keeps its last lines without signed URL queries, login values or the session path", async fixture =>

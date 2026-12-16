@@ -140,6 +140,19 @@ internal static class ToolInstallerChecks
             Assert(File.ReadAllText(Path.Combine(fixture.Destination, "ffmpeg.exe")).Contains("second") && !Directory.Exists(Path.Combine(fixture.Destination, ".downloads")));
         });
 
+        Async("a line that refuses to continue a file, or starts it over and over, does not hold the install up for good", async () =>
+        {
+            using var fixture = new Fixture { RefuseRanges = HttpStatusCode.Forbidden };
+            fixture.Cuts["ffmpeg-master-latest-win64-gpl.zip"] = new([20]);
+            await fixture.InstallAsync();
+            Assert(ToolInstaller.IsReady(fixture.Destination));
+
+            using var endless = new Fixture { RefuseRanges = HttpStatusCode.OK };
+            endless.Cuts["ffmpeg-master-latest-win64-gpl.zip"] = new(Enumerable.Repeat(20, 100));
+            await ThrowsAsync<IOException>(() => endless.InstallAsync());
+            Assert(endless.AssetRequests.Count(name => name.StartsWith("ffmpeg")) <= 6, $"{endless.AssetRequests.Count} requests");
+        });
+
         Async("a partial download that does not match is discarded, not built upon", async () =>
         {
             using var fixture = new Fixture();
@@ -301,6 +314,8 @@ internal static class ToolInstallerChecks
         // How many bytes of an asset arrive before the connection breaks, one entry per request.
         public Dictionary<string, Queue<int>> Cuts { get; } = [];
         public List<(string Asset, long From)> Ranges { get; } = [];
+        // Forbidden: a proxy that blocks them. OK: a server that ignores them and sends the whole file.
+        public HttpStatusCode? RefuseRanges { get; init; }
         public Fixture()
         {
             ToolInstaller.Pause = TimeSpan.FromMilliseconds(1);
@@ -363,6 +378,8 @@ internal static class ToolInstallerChecks
                     var bytes = release.ServedContent ?? release.Content;
                     var from = (int)(request.Headers.Range?.Ranges.Single().From ?? 0);
                     if (request.Headers.Range is not null) fixture.Ranges.Add((release.Asset, from));
+                    if (from > 0 && fixture.RefuseRanges == HttpStatusCode.Forbidden) return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Forbidden));
+                    if (fixture.RefuseRanges == HttpStatusCode.OK) from = 0;
                     if (from > 0 && from >= bytes.Length) return Task.FromResult(new HttpResponseMessage(HttpStatusCode.RequestedRangeNotSatisfiable));
                     var rest = bytes[from..];
                     content = fixture.Cuts.GetValueOrDefault(release.Asset)?.TryDequeue(out var arrives) == true

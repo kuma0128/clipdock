@@ -56,6 +56,9 @@ internal static class Program
         try
         {
             if (!OperatingSystem.IsMacOS() || File.ReadAllText(RunningCopyFile) is not { Length: > 0 } running || !Directory.Exists(running)) return false;
+            // The note is from an earlier run of this very copy: a version that writes none is running, and opening the noted
+            // one would only start this again.
+            if (running == Bundle()) return false;
             // Once this process is gone, so that macOS does not take it for the running ClipDock.
             if (!AppPaths.UsesCustomDataDirectory) Shell.OpenLater(running);
             return true;

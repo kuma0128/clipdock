@@ -40,6 +40,8 @@ public partial class SessionBrowserWindow : Window
         if (closed) return;
         var core = Web.CoreWebView2;
         Configure(core, this);
+        // Without its browser process the window cannot show anything any more; opened again, it starts a new one.
+        core.ProcessFailed += (_, e) => { if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited) Dispatcher.InvokeAsync(() => { if (!closed) Close(); }); };
         core.NavigationStarting += (_, e) => { if (!e.Cancel) Address.Text = e.Uri; };
         core.NavigationCompleted += async (_, e) =>
         {
