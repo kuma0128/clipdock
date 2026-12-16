@@ -39,6 +39,18 @@ public partial class SessionBrowserWindow : Window
         await Web.EnsureCoreWebView2Async(await session.EnvironmentAsync());
         if (closed) return;
         var core = Web.CoreWebView2;
+        Configure(core, this);
+        core.NavigationStarting += (_, e) => { if (!e.Cancel) Address.Text = e.Uri; };
+        core.NavigationCompleted += async (_, e) =>
+        {
+            if (closed) return;
+            try { Address.Text = core.Source; Status.Text = e.IsSuccess ? await session.RefreshStatusAsync(core.Source) : Localization.Text("ページを開けませんでした。URLを確認して、もう一度開いてください。"); }
+            catch (Exception) { if (!closed) Status.Text = Localization.Text("ログイン状態を確認できませんでした。サイトを開き直してください。"); }
+        };
+    }
+    // What every page of the session may do, in this window and in the pop-ups of its pages.
+    private void Configure(CoreWebView2 core, Window window)
+    {
         core.Settings.IsPasswordAutosaveEnabled = false;
         core.Settings.IsGeneralAutofillEnabled = false;
         core.Settings.AreHostObjectsAllowed = false;
@@ -46,17 +58,36 @@ public partial class SessionBrowserWindow : Window
         core.Profile.PreferredColorScheme = CoreWebView2PreferredColorScheme.Auto;
         core.NavigationStarting += (_, e) =>
         {
-            if (!SiteSessionScope.AllowsNavigation(e.Uri)) { e.Cancel = true; Status.Text = Localization.Text("ログインにはhttpsのページを開いてください。"); }
-            else Address.Text = e.Uri;
+            // A pop-up starts empty before its page is loaded.
+            if (SiteSessionScope.AllowsNavigation(e.Uri) || window is SessionPopupWindow && e.Uri == "about:blank") return;
+            e.Cancel = true;
+            Status.Text = Localization.Text("ログインにはhttpsのページを開いてください。");
         };
-        core.NewWindowRequested += (_, e) => { e.Handled = true; if (SiteSessionScope.AllowsNavigation(e.Uri)) core.Navigate(e.Uri); };
         core.PermissionRequested += (_, e) => e.State = CoreWebView2PermissionState.Deny;
         core.DownloadStarting += (_, e) => { e.Cancel = true; Status.Text = Localization.Text("動画は「このページを取り込む」から保存してください。"); };
-        core.NavigationCompleted += async (_, e) =>
+        core.NewWindowRequested += async (_, e) =>
         {
-            if (closed) return;
-            try { Address.Text = core.Source; Status.Text = e.IsSuccess ? await session.RefreshStatusAsync(core.Source) : Localization.Text("ページを開けませんでした。URLを確認して、もう一度開いてください。"); }
-            catch (Exception) { if (!closed) Status.Text = Localization.Text("ログイン状態を確認できませんでした。サイトを開き直してください。"); }
+            e.Handled = true;
+            // A link that asks for a new tab stays in its window. Only a pop-up the user's click opened gets its own.
+            if (!e.WindowFeatures.HasSize && !e.WindowFeatures.HasPosition)
+            {
+                if (SiteSessionScope.AllowsNavigation(e.Uri)) core.Navigate(e.Uri);
+                return;
+            }
+            if (!e.IsUserInitiated || !SiteSessionScope.AllowsNavigation(e.Uri) && e.Uri is not ("" or "about:blank")) return;
+            using var deferral = e.GetDeferral();
+            SessionPopupWindow? popup = null;
+            try
+            {
+                popup = new SessionPopupWindow(window);
+                popup.Show();
+                var content = await popup.StartAsync(await session.EnvironmentAsync());
+                Configure(content, popup);
+                popup.Closed += async (_, _) => { try { if (!closed) Status.Text = await session.RefreshStatusAsync(); } catch (Exception) { } };
+                e.NewWindow = content;
+            }
+            // The window was closed, or the session ended, while the pop-up was starting.
+            catch (Exception) { popup?.Close(); }
         };
     }
     private void Go_Click(object sender, RoutedEventArgs e) => OpenAddress();
