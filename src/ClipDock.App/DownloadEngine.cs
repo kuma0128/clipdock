@@ -56,10 +56,10 @@ public static partial class DownloadEngine
                 lock (lineGate)
                 {
                     var progress = DownloadProgress.Parse(line);
+                    var position = progressTracker.Entries > 1 ? $"{progressTracker.Entry}/{progressTracker.Entries}  ·  " : "";
                     if (progress is not null)
                     {
                         progress = progressTracker.Apply(progress);
-                        var position = progressTracker.Entries > 1 ? $"{progressTracker.Entry}/{progressTracker.Entries}  ·  " : "";
                         dispatch(() =>
                         {
                             item.Percent = progress.Percent;
@@ -85,6 +85,9 @@ public static partial class DownloadEngine
                     {
                         try { if (JsonSerializer.Deserialize<string>(line[14..]) is { } path && !results.Contains(path)) results.Add(path); } catch (JsonException) { }
                     }
+                    // "[download] Got error: ... Retrying (1/8)...": without a word the bar would just stand still.
+                    else if (line.StartsWith("[download] ", StringComparison.Ordinal) && line.Contains("Retrying (", StringComparison.Ordinal))
+                        dispatch(() => item.Detail = position + ClipDock.Core.Localization.Text("通信が途切れました。再接続しています…"));
                     else return false;
                     return true;
                 }

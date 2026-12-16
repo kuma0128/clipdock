@@ -29,9 +29,11 @@ public static class DownloadPlan
             UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true,
             RedirectStandardError = true, StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8
         };
-        string[] args = ["--ignore-config", "--no-playlist", "--playlist-end", MaxEntries.ToString(System.Globalization.CultureInfo.InvariantCulture), "--no-colors", "--newline", "--progress", "--no-simulate",
+        string[] args = ["--ignore-config", "--no-playlist", "--playlist-end", MaxEntries.ToString(System.Globalization.CultureInfo.InvariantCulture), "--no-colors", "--newline", "--progress", "--no-simulate", "--no-quiet",
             "--encoding", "utf-8", "--windows-filenames", "--trim-filenames", "160", "--no-overwrites",
-            "--socket-timeout", "30", "--retries", "3", "--fragment-retries", "3", "--abort-on-unavailable-fragments",
+            // A connection that drops (Wi-Fi changing, a laptop waking up) is picked up again for about a minute. Refusals by
+            // the site are not repeated, apart from single fragments.
+            "--socket-timeout", "30", "--retries", "8", "--fragment-retries", "6", "--retry-sleep", "exp=1:20", "--retry-sleep", "fragment:exp=1:20", "--abort-on-unavailable-fragments",
             "--ffmpeg-location", tools, "--js-runtimes", "deno:" + Path.Combine(tools, AppPaths.Executable("deno")),
             "--paths", Path.GetFullPath(output), "--paths", "temp:" + WorkDirectory(output, jobId), "--output", $"{FileName(jobId)}.%(ext)s",
             "--progress-template", "download:CLIPDOCK_PROGRESS %(progress)j",

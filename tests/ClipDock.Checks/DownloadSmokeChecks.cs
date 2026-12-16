@@ -81,6 +81,13 @@ internal static class DownloadSmokeChecks
             }
             Console.WriteLine("PASS quality counts along the shorter side, and the nearest one is saved when a site has only larger ones");
 
+            var flaky = Job("/flaky/sample.mp4");
+            var reconnects = 0;
+            flaky.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(DownloadItem.Detail) && flaky.Detail.Contains("再接続")) reconnects++; };
+            await Enqueue(flaky).Completion.WaitAsync(TimeSpan.FromSeconds(90));
+            if (flaky.State != "completed" || reconnects == 0) throw new Exception($"A dropped connection: {flaky.State}, {reconnects} reconnects shown: {flaky.Detail}");
+            Console.WriteLine("PASS a dropped connection is picked up again and said so");
+
             var cancelled = Job("/slow-cancel/sample.mp4"); var other = Job("/d/sample.mp4");
             var cancelledOperation = Enqueue(cancelled); var otherOperation = Enqueue(other);
             await Until(() => cancelled.Percent > 0 && cancelled.State == "downloading");

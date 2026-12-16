@@ -988,5 +988,10 @@
     "{0} saved  ·  {1} failed",
     "已保存 {0} 个  ·  失败 {1} 个",
     "{0} guardados  ·  {1} fallidos"
+  ],
+  "通信が途切れました。再接続しています…": [
+    "Connection lost. Reconnecting…",
+    "连接中断，正在重新连接…",
+    "Se perdió la conexión. Reconectando…"
   ]
 }

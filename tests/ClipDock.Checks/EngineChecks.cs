@@ -21,6 +21,7 @@ internal static class EngineChecks
             echo 'CLIPDOCK_TITLE "Stand-in title"'
             echo 'CLIPDOCK_PARTS ["137","140"]'
             echo 'CLIPDOCK_PROGRESS {"downloaded_bytes":50,"total_bytes":100,"speed":1048576,"eta":3,"status":"downloading","filename":"video"}' >&2
+            echo '[download] Got error: 50 bytes read, 50 more expected. Retrying (1/8)...'
             echo 'CLIPDOCK_PROGRESS {"downloaded_bytes":100,"total_bytes":100,"status":"finished","filename":"video"}' >&2
             echo 'CLIPDOCK_PROGRESS {"downloaded_bytes":20,"total_bytes":100,"status":"downloading","filename":"audio"}' >&2
             echo 'CLIPDOCK_PROGRESS {"downloaded_bytes":100,"total_bytes":100,"status":"finished","filename":"audio"}' >&2

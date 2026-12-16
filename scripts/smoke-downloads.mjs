@@ -33,6 +33,7 @@ fs.writeFileSync(path.join(fixture, "several.html"), page("Three clips", ["clip1
 fs.writeFileSync(path.join(fixture, "a-post-whose-address-is-longer-than-a-file-name-may-keep-of-it.html"), page("長い投稿のタイトル".repeat(8), ["clip1.mp4", "clip2.mp4", "clip3.mp4"]));
 fs.writeFileSync(path.join(fixture, "partly.html"), page("Two of three", ["clip1.mp4", "gone.mp4", "clip3.mp4"]));
 
+let flaky = 0;
 const active = new Map(); let maxConcurrentJobs = 0;
 const server = http.createServer((req, res) => {
   const parts = new URL(req.url, "http://localhost").pathname.split("/").filter(Boolean);
@@ -41,6 +42,12 @@ const server = http.createServer((req, res) => {
     res.writeHead(404); res.end("Not found"); return;
   }
   const data = fs.readFileSync(path.join(fixture, name));
+  // The connection drops halfway and stays away for the next three attempts.
+  if (job === "flaky" && req.method === "GET" && ++flaky > 1 && flaky < 6) {
+    if (flaky > 2) { req.socket.destroy(); return; }
+    res.writeHead(200, { "Content-Type": "video/mp4", "Content-Length": data.length, "Accept-Ranges": "bytes" });
+    res.write(data.subarray(0, data.length >> 1), () => setTimeout(() => req.socket.destroy(), 50)); return;
+  }
   const mime = name.endsWith(".mpd") ? "application/dash+xml" : name.endsWith(".m3u8") ? "application/vnd.apple.mpegurl" : name.endsWith(".ts") ? "video/mp2t" : name.endsWith(".webm") ? "video/webm" : name.endsWith(".html") ? "text/html; charset=utf-8" : "video/mp4";
   const range = req.headers.range?.match(/^bytes=(\d+)-(\d*)$/);
   let offset = range ? Number(range[1]) : 0;
