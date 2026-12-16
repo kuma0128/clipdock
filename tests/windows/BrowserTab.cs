@@ -1,0 +1,220 @@
+#:property TargetFramework=net10.0-windows
+#:property UseWPF=true
+#:property PublishAot=false
+#:project ../../src/ClipDock.App/ClipDock.App.csproj
+
+using System.Diagnostics;
+using System.IO;
+using System.Net;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Threading;
+using ClipDock.App;
+using ClipDock.Core;
+using Localization = ClipDock.Core.Localization;
+
+// The running app with the installed Chrome and Edge: the save tab is on the browser without pointing at it, importing
+// works in every display language, and the app's own update waits and recovers as it should. A browser that renames its
+// address bar (Chrome 159 did) fails here. Brings windows to the front for about a minute; changes nothing outside
+// --data-dir and a temporary folder.
+internal static class BrowserTab
+{
+    private delegate bool WindowCallback(nint window, nint parameter);
+    [DllImport("user32.dll")] private static extern bool EnumWindows(WindowCallback callback, nint parameter);
+    [DllImport("user32.dll")] private static extern bool IsWindowVisible(nint window);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetWindowText(nint window, StringBuilder text, int length);
+    [DllImport("user32.dll")] private static extern nint GetForegroundWindow();
+    [DllImport("user32.dll")] private static extern bool SetForegroundWindow(nint window);
+    [DllImport("user32.dll")] private static extern void keybd_event(byte key, byte scan, uint flags, nint extra);
+    [DllImport("user32.dll")] private static extern bool SetCursorPos(int x, int y);
+
+    private const string PageTitle = "ClipDock tab check";
+    private static int failures;
+
+    [STAThread]
+    private static int Main()
+    {
+        if (!Environment.GetCommandLineArgs().Contains("--data-dir")) throw new InvalidOperationException("Pass --data-dir <folder>: this check must not use the real settings.");
+        var app = new App();
+        app.InitializeComponent();
+        app.Startup += (_, _) => app.Dispatcher.InvokeAsync(async () =>
+        {
+            try { await RunAsync((MainWindow)app.MainWindow); }
+            catch (Exception e) { Console.Error.WriteLine(e); failures++; }
+            app.Shutdown(failures == 0 ? 0 : 1);
+        }, DispatcherPriority.Loaded);
+        return app.Run();
+    }
+
+    private static async Task RunAsync(MainWindow main)
+    {
+        var profiles = Path.Combine(Path.GetTempPath(), "clipdock-tab-" + Guid.NewGuid().ToString("N"));
+        using var site = new HttpListener();
+        var port = Random.Shared.Next(20000, 60000);
+        site.Prefixes.Add($"http://127.0.0.1:{port}/");
+        site.Start();
+        _ = Task.Run(() => ServeAsync(site));
+        SetCursorPos(5, 5); // Away from every tab: it has to show without the pointer.
+        try
+        {
+            var programs = new[] { Environment.SpecialFolder.ProgramFiles, Environment.SpecialFolder.ProgramFilesX86 }.Select(Environment.GetFolderPath).ToArray();
+            string? Find(string path) => programs.Select(folder => Path.Combine(folder, path)).FirstOrDefault(File.Exists);
+            var browsers = new[] { ("Chrome", Find(@"Google\Chrome\Application\chrome.exe")), ("Edge", Find(@"Microsoft\Edge\Application\msedge.exe")) };
+            Check("Chrome or Edge is installed", browsers.Any(b => b.Item2 is not null));
+            foreach (var (name, path) in browsers)
+            {
+                if (path is null) continue;
+                foreach (var language in new[] { "ja", "de" })
+                    await CheckBrowserAsync(main, name, path, language, $"http://127.0.0.1:{port}/watch?v={name}-{language}", Path.Combine(profiles, name + language));
+            }
+            await CheckUpdateAsync(main);
+        }
+        finally
+        {
+            site.Stop();
+            for (var i = 0; i < 20 && Directory.Exists(profiles); i++)
+                try { Directory.Delete(profiles, true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { await Task.Delay(250); }
+        }
+    }
+
+    private static async Task CheckBrowserAsync(MainWindow main, string name, string path, string language, string url, string profile)
+    {
+        var start = new ProcessStartInfo(path) { UseShellExecute = false };
+        foreach (var argument in new[] { "--user-data-dir=" + profile, "--lang=" + language, "--no-first-run", "--no-default-browser-check",
+            "--disable-features=Translate", "--window-position=60,60", "--window-size=1000,640", url }) start.ArgumentList.Add(argument);
+        using var process = Process.Start(start)!;
+        try
+        {
+            nint browser = 0;
+            await Until(() => (browser = FindWindow(url, name)) != 0, 30);
+            if (browser == 0) { Check($"{name} ({language}) opens its window", false); return; }
+            await Task.Delay(1500);
+            static Window tab() => Application.Current.Windows.Cast<Window>().Single(w => w.Title == Localization.Text("ClipDock 保存タブ"));
+            main.Activate();
+            await Bring(new System.Windows.Interop.WindowInteropHelper(main).Handle);
+            Check($"{name} ({language}): the tab shows on the browser behind ClipDock", await Until(() => tab().IsVisible, 5));
+            await Bring(browser);
+            Check($"{name} ({language}): the tab stays while the browser is in front", await Until(() => tab().IsVisible, 5));
+
+            var input = (TextBox)main.FindName("UrlInput");
+            input.Clear();
+            ((Button)tab().Content).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            Check($"{name} ({language}): pressing it imports the page", await Until(() => input.Text == url, 8), $"got \"{input.Text}\"");
+
+            // With the main window closed to the notification area, the import opens it again.
+            main.Hide();
+            input.Clear();
+            await Bring(browser);
+            await Until(() => tab().IsVisible, 5);
+            ((Button)tab().Content).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            Check($"{name} ({language}): an import opens a hidden ClipDock", await Until(() => input.Text == url && main.IsVisible, 8));
+
+            await Bring(browser);
+            await Until(() => tab().IsVisible, 5);
+            Press(0x7A); // F11
+            Check($"{name} ({language}): nothing covers a full screen page", await Until(() => !tab().IsVisible, 5));
+            Press(0x7A);
+            Check($"{name} ({language}): the tab is back afterwards", await Until(() => tab().IsVisible, 5));
+        }
+        finally { try { process.Kill(true); } catch (InvalidOperationException) { } }
+    }
+
+    // ClipDock's own update with a stand-in installer that cannot start.
+    private static async Task CheckUpdateAsync(MainWindow main)
+    {
+        const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
+        object? Field(string name) => typeof(MainWindow).GetField(name, Private)!.GetValue(main);
+        object? Call(string name, params object[] arguments) => typeof(MainWindow).GetMethod(name, Private)!.Invoke(main, arguments);
+        // The engine's first download only delays this.
+        ((CancellationTokenSource?)Field("installCancellation"))?.Cancel();
+        Check("the engine download stops when asked", await Until(() => !(bool)Field("installing")!, 30));
+        var library = (DownloadLibrary)Field("library")!;
+        var button = (Button)main.FindName("UpdateButton");
+        var offer = new UpdateOffer(new Version(99, 0, 0), new Uri("https://example.com/ClipDock-99.0.0.exe"), new string('0', 64), 1);
+        void Offer() => Call("OfferUpdate", offer, Path.Combine(Path.GetTempPath(), "clipdock-no-such-installer.exe"));
+        void Click() => button.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+
+        main.Show();
+        Offer();
+        Check("an update is offered with a button", button.IsVisible && button.IsEnabled);
+        var item = library.Add(new DownloadRequest { Url = "https://example.com/video.mp4" }, Path.GetTempPath())!;
+        Click();
+        Check("pressed while a video waits, it says it will follow", button.IsVisible && !button.IsEnabled);
+        library.Cancel(item);
+        library.Remove(item);
+        Check("an installer that cannot start is reported and withdrawn", !(bool)Call("TryApplyUpdate", true)! && !button.IsVisible && ((Border)main.FindName("AlertBar")).IsVisible);
+        Offer();
+        Check("the next update can be pressed again", button.IsVisible && button.IsEnabled);
+
+        // Nothing restarts ClipDock by itself while someone is signing in, or right after an update that failed.
+        main.Hide();
+        var session = Field("browserSession")!;
+        session.GetType().GetMethod("Show", Private)!.Invoke(session, ["", () => false, (string _) => { }]);
+        Check("an automatic update waits for the sign-in window", !(bool)Call("TryApplyUpdate", false)! && button.IsEnabled && Field("updateFile") is not null);
+        Application.Current.Windows.OfType<SessionBrowserWindow>().Single().Close();
+        File.WriteAllText((string)Field("updateMarker")!, "99.0.0");
+        Call("ReportFinishedUpdate");
+        Check("a failed update is not started again by itself", !(bool)Call("TryApplyUpdate", false)! && Field("updateFile") is not null);
+    }
+
+    private static async Task ServeAsync(HttpListener site)
+    {
+        while (site.IsListening)
+        {
+            try
+            {
+                var context = await site.GetContextAsync();
+                var body = Encoding.UTF8.GetBytes($"<!doctype html><meta charset=utf-8><title>{PageTitle} {context.Request.QueryString["v"]}</title><p>ClipDock");
+                context.Response.ContentType = "text/html";
+                await context.Response.OutputStream.WriteAsync(body);
+                context.Response.Close();
+            }
+            catch (Exception e) when (e is HttpListenerException or ObjectDisposedException or InvalidOperationException) { }
+        }
+    }
+
+    private static nint FindWindow(string url, string browser)
+    {
+        nint found = 0;
+        var title = $"{PageTitle} {url[(url.IndexOf("v=", StringComparison.Ordinal) + 2)..]}";
+        EnumWindows((window, _) =>
+        {
+            var text = new StringBuilder(300);
+            GetWindowText(window, text, text.Capacity);
+            if (!IsWindowVisible(window) || !text.ToString().StartsWith(title, StringComparison.Ordinal)) return true;
+            found = window;
+            return false;
+        }, 0);
+        return found;
+    }
+
+    private static async Task Bring(nint window)
+    {
+        for (var i = 0; i < 12 && GetForegroundWindow() != window; i++)
+        {
+            // Windows lets the process in front, or else the one with the last input (Alt), change the foreground window.
+            if (i % 3 == 2) Press(0x12);
+            SetForegroundWindow(window);
+            await Task.Delay(300);
+        }
+        if (GetForegroundWindow() != window) throw new InvalidOperationException("A window could not be brought to the front.");
+    }
+
+    private static void Press(byte key) { keybd_event(key, 0, 0, 0); keybd_event(key, 0, 2, 0); }
+
+    private static async Task<bool> Until(Func<bool> condition, int seconds)
+    {
+        for (var end = DateTime.UtcNow.AddSeconds(seconds); DateTime.UtcNow < end; await Task.Delay(100)) if (condition()) return true;
+        return condition();
+    }
+
+    private static void Check(string name, bool passed, string detail = "")
+    {
+        Console.WriteLine($"{(passed ? "PASS" : "FAIL")} {name}{(passed || detail.Length == 0 ? "" : ": " + detail)}");
+        if (!passed) failures++;
+    }
+}
