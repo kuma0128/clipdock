@@ -26,8 +26,11 @@ const variants = [[270, 480], [480, 854], [720, 1280]].map(([width, height], ind
 });
 fs.writeFileSync(path.join(fixture, "upright.m3u8"), "#EXTM3U\n" + variants.join(""));
 fs.writeFileSync(path.join(fixture, "large.m3u8"), "#EXTM3U\n" + variants[2]);
+// Long enough to be stopped while it is converted.
+ffmpeg(["-f", "lavfi", "-i", "sine=frequency=330:sample_rate=48000", "-t", "1800", "-c:a", "aac", "-b:a", "64k", path.join(fixture, "long.m4a")]);
 // Forty pieces of half a second, each with its number of frames known, to see that none is missing after a retry.
 ffmpeg(["-f", "lavfi", "-i", "testsrc2=size=320x180:rate=20", "-t", "20", "-c:v", "libx264", "-preset", "ultrafast", "-g", "10", "-keyint_min", "10", "-sc_threshold", "0", "-pix_fmt", "yuv420p", "-hls_time", "0.5", "-hls_list_size", "0", path.join(fixture, "pieces.m3u8")]);
+ffmpeg(["-f", "lavfi", "-i", "testsrc=size=320x180:rate=15", "-f", "lavfi", "-i", "sine=frequency=700:sample_rate=48000", "-t", "3", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-movflags", "+faststart", path.join(fixture, "other.mp4")]);
 for (const name of ["clip1.mp4", "clip2.mp4", "clip3.mp4"]) fs.copyFileSync(path.join(fixture, "sample.mp4"), path.join(fixture, name));
 const page = (title, files) => `<!doctype html><title>${title}</title>${files.map(file => `<video src="${file}"></video>`).join("")}`;
 fs.writeFileSync(path.join(fixture, "several.html"), page("Three clips", ["clip1.mp4", "clip2.mp4", "clip3.mp4"]));
@@ -45,7 +48,9 @@ const server = http.createServer((req, res) => {
   if (parts.length !== 2 || !/^[a-zA-Z0-9_.-]+$/.test(name) || !fs.existsSync(path.join(fixture, name))) {
     res.writeHead(404); res.end("Not found"); return;
   }
-  const data = fs.readFileSync(path.join(fixture, name));
+  // "/release/slow-changed" puts another video behind the same address.
+  const data = fs.readFileSync(path.join(fixture, job === "slow-changed" && released.has(job) ? "other.mp4" : name));
+  if (name === "long.m4a" && req.method === "GET") { res.writeHead(200, { "Content-Type": "audio/mp4", "Content-Length": data.length }); res.end(data); return; }
   // All pieces come at once except one, which is refused until the save has failed ("/release" ends that).
   if (job.startsWith("pieces") && name.endsWith(".ts")) {
     const refused = Number(name.match(/(\d+)\.ts$/)[1]) === Number(job.split("-")[1]) && !released.has(job);

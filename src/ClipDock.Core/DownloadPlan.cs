@@ -35,7 +35,7 @@ public static class DownloadPlan
             // the site are not repeated, apart from single fragments.
             "--socket-timeout", "30", "--retries", "8", "--fragment-retries", "6", "--retry-sleep", "exp=1:20", "--retry-sleep", "fragment:exp=1:20", "--abort-on-unavailable-fragments",
             // HLS and DASH come in pieces of a few seconds, each with its own wait for the server. Four at once are fewer
-            // connections than a browser opens to a site, and save in about a third of the time. See DiscardPartlyJoined.
+            // connections than a browser opens to a site, and save in about a third of the time. See WorkFolder for retries.
             "--concurrent-fragments", "4",
             "--ffmpeg-location", tools, "--js-runtimes", "deno:" + Path.Combine(tools, AppPaths.Executable("deno")),
             "--paths", Path.GetFullPath(output), "--paths", "temp:" + WorkDirectory(output, jobId), "--output", $"{FileName(jobId, WorkDirectory(output, jobId))}.%(ext)s",
@@ -90,22 +90,7 @@ public static class DownloadPlan
             if (info.Exists && info.Attributes.HasFlag(FileAttributes.ReparsePoint)) throw new IOException(ClipDock.Core.Localization.Text("一時保存先を使用できません。"));
             info.Create();
         }
-        DiscardPartlyJoined(directory);
         if (OperatingSystem.IsWindows()) File.SetAttributes(Path.GetDirectoryName(directory)!, File.GetAttributes(Path.GetDirectoryName(directory)!) | FileAttributes.Hidden);
-    }
-
-    // A segmented video is joined piece by piece into "<name>.part", and "<name>.ytdl" notes how far that got. With several
-    // pieces fetched at once the note can count pieces that had arrived but were not joined yet. Resuming from it leaves them
-    // out of the video without a word, so joining starts anew. Pieces that are there ("<name>.part-Frag7") are used again,
-    // and a file that comes in one piece has no such note and continues where it stopped.
-    private static void DiscardPartlyJoined(string directory)
-    {
-        foreach (var note in Directory.EnumerateFiles(directory, "*.ytdl"))
-        {
-            // The note goes last: as long as it is there, this is done again. A failure stops the save rather than risk a gap.
-            File.Delete(note[..^".ytdl".Length] + ".part");
-            File.Delete(note);
-        }
     }
 
     public static void CleanWorkDirectory(string output, string jobId)
@@ -130,7 +115,10 @@ public static class DownloadPlan
     }
 }
 
-public sealed record DownloadProgress(double Percent, double BytesPerSecond, double? SecondsRemaining, bool Finished, string FileName = "")
+// TotalBytes: the size of the whole file as the site tells it, also when a file is continued; 0 when it does not.
+// InPieces: a segmented video (HLS, DASH), whose size is only estimated.
+public sealed record DownloadProgress(double Percent, double BytesPerSecond, double? SecondsRemaining, bool Finished, string FileName = "",
+    long TotalBytes = 0, bool InPieces = false)
 {
     public static DownloadProgress? Parse(string line)
     {
@@ -142,11 +130,13 @@ public sealed record DownloadProgress(double Percent, double BytesPerSecond, dou
             var root = json.RootElement;
             double Number(string key) => root.TryGetProperty(key, out var p) && p.ValueKind == JsonValueKind.Number && p.TryGetDouble(out var n) && double.IsFinite(n) ? n : 0;
             var total = Number("total_bytes");
+            var exact = total is > 0 and < long.MaxValue ? (long)total : 0;
             if (total <= 0) total = Number("total_bytes_estimate");
             var done = root.TryGetProperty("status", out var status) && status.GetString() == "finished";
             var filename = root.TryGetProperty("filename", out var name) && name.ValueKind == JsonValueKind.String ? name.GetString() ?? "" : "";
             return new DownloadProgress(total > 0 ? Math.Clamp(Number("downloaded_bytes") / total * 100, 0, 100) : 0,
-                Number("speed"), Number("eta") > 0 ? Number("eta") : null, done, filename);
+                Number("speed"), Number("eta") > 0 ? Number("eta") : null, done, filename,
+                exact, root.TryGetProperty("fragment_count", out _) || root.TryGetProperty("fragment_index", out _));
         }
         catch (JsonException) { return null; }
         catch (InvalidOperationException) { return null; }

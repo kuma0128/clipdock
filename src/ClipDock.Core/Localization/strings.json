@@ -564,10 +564,10 @@
     "已中断",
     "Interrumpido"
   ],
-  "中断しました。再試行すると取得済みの断片から再開を試みます。": [
-    "Stopped. Retry will try to resume from downloaded fragments.",
-    "已中断，重试时将尝试从已下载的片段继续。",
-    "Detenido. El reintento intentará continuar desde los fragmentos descargados."
+  "中断しました。再試行すると、続けられるところから再開します。": [
+    "Stopped. A retry continues from where it can.",
+    "已中断。重试时会从可继续的位置开始。",
+    "Interrumpido. Al reintentar continuará desde donde sea posible."
   ],
   "動画・音声の取得と変換に使う補助プログラムをもう一度取得します。": [
     "Download the tools used to retrieve and convert media again.",
@@ -1008,5 +1008,10 @@
     "The destination folder cannot be written to. Check that the drive is connected, or choose another folder with Change folder and save again.",
     "无法写入保存位置。请确认驱动器已连接，或通过“更改位置”选择其他位置后重新保存。",
     "No se puede escribir en la carpeta de destino. Comprueba que la unidad esté conectada o elige otra carpeta con Cambiar carpeta y vuelve a guardar."
+  ],
+  "前回の作業ファイルを、ほかのプログラムが使用しています。少し待ってから再試行してください。": [
+    "Another program is using the files of the last attempt. Wait a moment and retry.",
+    "其他程序正在使用上次的临时文件。请稍候再重试。",
+    "Otro programa está usando los archivos del intento anterior. Espera un momento y reinténtalo."
   ]
 }

@@ -117,6 +117,29 @@ internal static class DownloadSmokeChecks
             if (counts.Any(frames => frames != "400")) throw new Exception($"Frames after resuming, of 400: {string.Join(" and ", counts)}");
             Console.WriteLine("PASS a segmented video that failed halfway is complete to the frame after a retry");
 
+            // What an interrupted attempt leaves must never pass for the finished file: a half-converted MP3, or the beginning of
+            // a video that is another one by now.
+            var converting = Job("/convert/long.m4a", "mp3");
+            var conversion = Enqueue(converting);
+            await Until(() => converting.State is "converting" or "completed");
+            await Task.Delay(700);
+            conversion.Cancel(); await conversion.Completion;
+            if (converting.State != "cancelled") throw new Exception("The conversion was too fast to be stopped: " + converting.State);
+            converting.State = "queued";
+            await Enqueue(converting).Completion.WaitAsync(TimeSpan.FromSeconds(120));
+            var length = converting.State == "completed" ? await ProbeAsync(converting.FilePath, "format=duration", "csv=p=0") : converting.Detail;
+            if (!double.TryParse(length.Trim(), System.Globalization.CultureInfo.InvariantCulture, out var seconds) || Math.Abs(seconds - 1800) > 1) throw new Exception($"An MP3 stopped while it was converted: {length} of 1800 seconds.");
+            var changed = Job("/slow-changed/sample.mp4");
+            var begun = Enqueue(changed);
+            await Until(() => changed.Percent > 5 && changed.State == "downloading");
+            begun.Cancel(); await begun.Completion;
+            using (var http = new HttpClient()) await http.GetAsync($"{server}/release/slow-changed");
+            changed.State = "queued";
+            await Enqueue(changed).Completion.WaitAsync(TimeSpan.FromSeconds(60));
+            length = changed.State == "completed" ? await ProbeAsync(changed.FilePath, "format=duration", "csv=p=0") : changed.Detail;
+            if (!double.TryParse(length.Trim(), System.Globalization.CultureInfo.InvariantCulture, out seconds) || Math.Abs(seconds - 3) > 0.2) throw new Exception($"Another video behind the address: {length} of 3 seconds.");
+            Console.WriteLine("PASS a save stopped during the conversion, or one whose video was replaced, is complete after a retry");
+
             var first = Job("/slow-stop1/sample.mp4"); var second = Job("/slow-stop2/sample.mp4"); var pending = Job("/queued/sample.mp4");
             var firstOperation = Enqueue(first); var secondOperation = Enqueue(second); var pendingOperation = Enqueue(pending);
             await Until(() => first.Percent > 0 && second.Percent > 0);

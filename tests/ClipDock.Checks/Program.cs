@@ -475,18 +475,49 @@ Check("MP3 extracts best available audio without a video height cap or video rec
     Assert(!DownloadPlan.IsOutputFile(Path.Combine(videos, "audio.mp3"), videos, "mp4"));
     Assert(!DownloadPlan.IsOutputFile(Path.Combine(videos, "..", "audio.mp3"), videos, "mp3"));
 });
-Check("a retry joins a segmented video anew from the pieces that are there, and continues any other file", () =>
+Check("a retry builds only on files known to be whole or a true beginning, and deletes the rest", () =>
 {
     var output = Path.Combine(Path.GetTempPath(), "clipdock-resume-" + Guid.NewGuid().ToString("N"));
     var job = new string('a', 32);
+    var work = DownloadPlan.WorkDirectory(output, job);
+    WorkFolder Open(bool fromScratch = false) => WorkFolder.OpenAsync(work, fromScratch).GetAwaiter().GetResult();
+    void Put(string name, int length) => File.WriteAllBytes(Path.Combine(work, name), new byte[length]);
+    string Left() => string.Join(" ", Directory.GetFileSystemEntries(work).Select(path => $"{Path.GetFileName(path)}:{(File.Exists(path) ? new FileInfo(path).Length : -1)}").Where(n => !n.StartsWith("clipdock.json")).Order(StringComparer.Ordinal));
+    static DownloadProgress Says(string file, long total, bool pieces = false, bool finished = false) => new(0, 0, null, finished, Path.Combine("temp", file), total, pieces);
     try
     {
         DownloadPlan.PrepareWorkDirectory(output, job);
-        var work = DownloadPlan.WorkDirectory(output, job);
-        string[] kept = ["Clip.f1.mp4.part-Frag7", "Clip.f1.mp4.part-Frag8.part", "Plain.mp4.part", "Clip.f2.m4a"];
-        foreach (var name in kept.Concat(["Clip.f1.mp4.part", "Clip.f1.mp4.ytdl", "Lost.mp4.ytdl"])) File.WriteAllText(Path.Combine(work, name), name);
-        DownloadPlan.PrepareWorkDirectory(output, job);
-        Assert(Directory.GetFiles(work).Select(Path.GetFileName).Order().SequenceEqual(kept.Order()), string.Join(", ", Directory.GetFiles(work).Select(Path.GetFileName)));
+        // Left by a version that took no notes: nothing can be told about it.
+        Put("Old.mp4.part", 10); Put("Old.mp3", 5); Directory.CreateDirectory(Path.Combine(work, "folder"));
+        var first = Open();
+        Assert(Left() == "" && !first.Continues);
+
+        Assert(first.Accepts(Says("V.f137.mp4", 100)) && first.Accepts(Says("A.f140.m4a", 50)) && first.Accepts(Says("Done.mp4", 30)) && first.Accepts(Says("Unknown.mp4", 0)));
+        // A file in pieces stays one, although its last word gives a size.
+        Assert(first.Accepts(Says("Pieces.mp4", 0, pieces: true)) && first.Accepts(Says("Pieces.mp4", 70, finished: true)));
+        Put("V.f137.mp4.part", 40); Put("A.f140.m4a", 50); Put("Done.mp4.part", 30); Put("Unknown.mp4.part", 9);
+        Put("Pieces.mp4", 70); Put("Pieces.mp4.part", 20); Put("Pieces.mp4.ytdl", 3); Put("Pieces.mp4.part-Frag7", 4); Put("Pieces.mp4.part-Frag8.part", 2);
+        Put("V.mp4", 12); Put("V.temp.mp4", 8); Put("A.mp3", 6);
+        var second = Open();
+        // The finished track, the beginning of the other one, and the file that only lacked its name.
+        Assert(Left() == "A.f140.m4a:50 Done.mp4:30 V.f137.mp4.part:40" && second.Continues, Left());
+        Assert(second.Accepts(Says("A.f140.m4a", 50, finished: true)) && second.Accepts(Says("V.f137.mp4", 100)) && second.Mismatch is null);
+
+        // The site has another file under that name now: what was made of it goes, and nothing else does.
+        var third = Open();
+        Assert(third.Continues && !third.Accepts(Says("V.f137.mp4", 101)) && third.Mismatch == "V.f137.mp4");
+        foreach (var name in new[] { "V.mp4", "V.mp3", "V2.mp4", "Other.mp4" }) File.WriteAllText(Path.Combine(output, name), name);
+        third.DeleteMismatchAsync(output).GetAwaiter().GetResult();
+        Assert(Directory.GetFiles(output).Select(Path.GetFileName).Order().SequenceEqual(["Other.mp4", "V2.mp4"]));
+        Assert(!Open(fromScratch: true).Continues && Left() == "");
+
+        // A beginning longer than the file, a changed finished file, and unreadable notes are worth nothing.
+        Assert(Open().Accepts(Says("B.mp4", 10)) && Open().Accepts(Says("C.mp4", 10)));
+        Put("B.mp4.part", 11); Put("C.mp4", 9);
+        Assert(!Open().Continues && Left() == "", Left());
+        Assert(Open().Accepts(Says("D.mp4", 10)));
+        Put("D.mp4.part", 5); File.WriteAllText(Path.Combine(work, "clipdock.json"), "{half");
+        Assert(!Open().Continues && Left() == "");
     }
     finally { if (Directory.Exists(output)) Directory.Delete(output, true); }
 });

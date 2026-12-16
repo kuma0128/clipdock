@@ -17,6 +17,7 @@ public static partial class DownloadFailure
     [
         ("保存先の空き容量が足りません。空きを増やすか、「保存先を変更」で別の場所を選んでから保存し直してください。",
             ["No space left on device", "[Errno 28]", "[WinError 112]"]),
+        ("前回の作業ファイルを、ほかのプログラムが使用しています。少し待ってから再試行してください。", ["being used by another process", "[WinError 32]"]),
         (DestinationHint, ["Permission denied", "[WinError 3]", "[WinError 5]", "[WinError 21]", "unable to open for writing"]),
         ("DRM（コピー防止）で保護された動画のため、保存できません。", [" DRM"]),
         ("お住まいの地域からは視聴できない動画です。", ["in your country", "in your region", "in your location", "from your location", "geo restriction", "geo-restrict"]),
