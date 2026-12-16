@@ -69,10 +69,7 @@ public partial class MainWindow : Window
         menuBarIcon = new MenuBarIcon(ShowFromMenuBar, RequestExit);
         VersionLabel.Text = $"ClipDock  {App.Version}  /  {(OperatingSystem.IsMacOS() ? "macOS" : "Avalonia")}";
         HistoryFile.PrepareDataDirectory();
-        var oldSessions = Path.Combine(AppPaths.Data, "sessions");
-        if (Directory.Exists(oldSessions))
-            foreach (var file in Directory.EnumerateFiles(oldSessions, "*.cookies"))
-                try { File.Delete(file); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        AppPaths.SweepTemporary();
         JobList.ItemsSource = library.Jobs;
         library.StateChanged += RefreshSummary;
         library.Settled += _ => DownloadSettled();

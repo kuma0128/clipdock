@@ -27,6 +27,14 @@ internal static class EngineChecks
             echo 'CLIPDOCK_PROGRESS {"downloaded_bytes":100,"total_bytes":100,"status":"finished","filename":"audio"}' >&2
             file="$out/Stand-in [id]-0000.mp4"; printf video > "$file"
             printf 'CLIPDOCK_FILE "%s"\n' "$file" ;;
+          */unreadable)
+            printf '%s\n' 'CLIPDOCK_ENTRY {"playlist_index": 1, "n_entries": 2, "playlist_title": "cut \ud83c"}'
+            printf '%s\n' 'CLIPDOCK_TITLE "cut \ud83c"'
+            echo 'CLIPDOCK_PARTS {'
+            echo 'CLIPDOCK_PROGRESS {"status":7}'
+            printf temp > "$TMPDIR/unpacked"
+            file="$out/Odd [id]-0000.mp4"; printf video > "$file"
+            printf 'CLIPDOCK_FILE "%s"\n' "$file" ;;
           */several|*/partly|*/pictures)
             failed=0
             for n in 1 2 3; do
@@ -84,6 +92,13 @@ internal static class EngineChecks
             Assert(item.State == "completed" && item.FileCount == 2, $"{item.State}: {item.Detail}");
         });
 
+        Async("lines the app cannot read never hold a save up, and the engine's temporary folder goes with it", async fixture =>
+        {
+            var (item, _, _) = await fixture.RunAsync("unreadable");
+            Assert(item.State == "completed", $"{item.State}: {item.Title} {item.Detail}");
+            Assert(Directory.Exists(AppPaths.EngineTemp) && !Directory.EnumerateFileSystemEntries(AppPaths.EngineTemp).Any());
+        });
+
         Async("an engine error keeps its last lines without signed URL queries, login values or the session path", async fixture =>
         {
             SessionCookieFile? session = null;
@@ -125,6 +140,7 @@ internal static class EngineChecks
 
         public Fixture()
         {
+            AppPaths.UseDataDirectory(Path.Combine(Root, "data"));
             Directory.CreateDirectory(Tools);
             File.WriteAllText(Path.Combine(Tools, "yt-dlp"), StandIn.ReplaceLineEndings("\n") + "\n");
             if (!OperatingSystem.IsWindows())

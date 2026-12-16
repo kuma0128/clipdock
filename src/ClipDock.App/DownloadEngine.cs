@@ -11,6 +11,16 @@ public static partial class DownloadEngine
     [GeneratedRegex(@"https?://[^\s""<>]+", RegexOptions.IgnoreCase)]
     private static partial Regex UrlPattern();
 
+    // A killed engine lets go of its files a moment later. What still cannot be deleted goes at the next launch.
+    private static async Task DeleteEngineTempAsync(string directory)
+    {
+        for (var attempt = 0; attempt < 10 && Directory.Exists(directory); attempt++)
+        {
+            if (attempt > 0) await Task.Delay(200);
+            try { Directory.Delete(directory, true); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+    }
+
     // Hours go on past a day: 26:00:00, not 02:00:00.
     internal static string Clock(double seconds)
     {
@@ -26,6 +36,7 @@ public static partial class DownloadEngine
         Action? finish = null;
         SessionCookieFile? session = null;
         var titled = false;
+        var engineTemp = Path.Combine(AppPaths.EngineTemp, item.Id);
         var (pictures, problems) = (0, 0);
         var progressTracker = new DownloadProgressTracker();
         // The videos of a page are saved one by one: say how many are there already, as a retry only fetches the others.
@@ -44,14 +55,23 @@ public static partial class DownloadEngine
             dispatch(() => item.Detail = session is null ? ClipDock.Core.Localization.Text("動画情報を解析しています…") : ClipDock.Core.Localization.Text("ログイン情報を使って動画情報を解析しています…"));
             DownloadPlan.PrepareWorkDirectory(item.OutputDirectory, item.Id);
             using var process = new Process { StartInfo = DownloadPlan.Create(request, tools, item.OutputDirectory, item.Id, session?.FilePath) };
+            Directory.CreateDirectory(engineTemp);
+            foreach (var variable in new[] { "TEMP", "TMP", "TMPDIR" }) process.StartInfo.Environment[variable] = engineTemp;
             process.Start();
             // Nothing is ever typed into the engine: an immediate EOF makes any prompt fail fast instead of hanging the queue.
             try { process.StandardInput.Close(); } catch (IOException) { }
-            using var registration = ct.Register(() => { try { if (!process.HasExited) process.Kill(true); } catch (InvalidOperationException) { } catch (System.ComponentModel.Win32Exception) { } });
+            using var registration = ct.Register(() => { try { if (!process.HasExited) process.Kill(true); } catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or AggregateException) { } });
             // stdout and stderr are read concurrently and either may carry engine lines; the tracker is not thread-safe
             // and progress must reach the window in the order it was computed.
             var lineGate = new object();
+            // An unreadable line is skipped. Nobody would read the engine's output after an exception, and the engine would
+            // wait for that forever.
             bool HandleLine(string line)
+            {
+                try { return ReadLine(line); }
+                catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or FormatException or JsonException) { return true; }
+            }
+            bool ReadLine(string line)
             {
                 lock (lineGate)
                 {
@@ -130,6 +150,7 @@ public static partial class DownloadEngine
         finally
         {
             var cleanupFailed = false;
+            await DeleteEngineTempAsync(engineTemp);
             try { session?.Dispose(); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { cleanupFailed = true; }
             dispatch(() => { finish?.Invoke(); if (cleanupFailed) item.Detail += ClipDock.Core.Localization.Text("\n一時ログイン情報を削除できませんでした。アプリを再起動して削除を再試行してください。"); });
         }

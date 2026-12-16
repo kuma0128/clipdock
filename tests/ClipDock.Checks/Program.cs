@@ -390,6 +390,9 @@ Check("several videos of one page share one rising progress bar", () =>
     Assert(shown.SequenceEqual([11.875, 23.75, 35.625, 47.5, 59.375, 71.25, 83.125, 95]), string.Join(", ", shown));
     // One video reports no list at all; anything unreadable leaves the position as it was.
     foreach (var json in new[] { "{}", "{\"playlist_index\":null,\"n_entries\":null}" }) { tracker.StartEntry(json); Assert(tracker is { Entry: 1, Entries: 1, EntriesTitle: "" }); }
+    tracker.StartEntry("{\"playlist_index\":2,\"n_entries\":3,\"playlist_title\":\"cut \\ud83c\"}");
+    Assert(tracker is { Entry: 2, Entries: 3, EntriesTitle: "" }, "a title cut inside an emoji keeps the position");
+    tracker.StartEntry("{}");
     foreach (var json in new[] { "[]", "{bad" }) { tracker.StartEntry(json); Assert(tracker is { Entry: 1, Entries: 1 }); }
 });
 // Engine arguments and output checks use one absolute folder that is valid on every OS.
@@ -405,6 +408,13 @@ Check("CLI uses discrete arguments and URL terminator, ignores external configs"
     Assert(start.ArgumentList[start.ArgumentList.IndexOf("--playlist-end") + 1] == "20");
     // Longest possible name: 90 + " [" + 50 + "]-" + 8 + "-1000" characters, within what is never trimmed.
     Assert(start.ArgumentList[start.ArgumentList.IndexOf("--output") + 1] == "%(title).90B [%(id).50B]-aaaaaaaa%(playlist_index&-{}|)s.%(ext)s");
+    // In a deep folder on Windows the title is shortened, so the engine's longest file stays below 260 characters.
+    if (OperatingSystem.IsWindows())
+        foreach (var (folder, title) in new[] { (@"C:\Users\user\Downloads\ClipDock", 81), (@"D:\" + new string('d', 60) + @"\" + new string('e', 40), 20) })
+        {
+            var name = DownloadPlan.Create(new DownloadRequest { Url = url }, Rooted("tools"), folder, new string('a', 32)).ArgumentList is var deep ? deep[deep.IndexOf("--output") + 1] : "";
+            Assert(name.StartsWith($"%(title).{title}B "), name);
+        }
     Assert(90 + 2 + 50 + 2 + 8 + 5 <= int.Parse(start.ArgumentList[start.ArgumentList.IndexOf("--trim-filenames") + 1]));
     Assert(start.ArgumentList.Contains("bv*+ba/b"));
     Assert(start.ArgumentList.Contains("--recode-video") && start.ArgumentList.Contains("--abort-on-unavailable-fragments"));

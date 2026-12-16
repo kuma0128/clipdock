@@ -13,6 +13,8 @@ internal sealed class BrowserSession(Window owner) : IDisposable
     private Task<CoreWebView2Controller>? controller;
     private SessionBrowserWindow? browser;
     private bool disposed;
+    // A question asked just as the browser process ends is never answered.
+    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(15);
     private string? currentUrl;
     // The sign-in window outlives a main window that was closed to the notification area.
     internal bool IsOpen => browser is not null;
@@ -21,7 +23,13 @@ internal sealed class BrowserSession(Window owner) : IDisposable
     internal Task<CoreWebView2Environment> EnvironmentAsync() => environment ??= CreateEnvironmentAsync();
     private async Task<CoreWebView2Environment> CreateEnvironmentAsync()
     {
-        try { return await CoreWebView2Environment.CreateAsync(null, profileDirectory); }
+        try
+        {
+            var created = await CoreWebView2Environment.CreateAsync(null, profileDirectory);
+            // The browser process can end at any time while ClipDock waits for weeks: the next use starts a new one.
+            created.BrowserProcessExited += (_, _) => { environment = null; controller = null; };
+            return created;
+        }
         catch { environment = null; throw new InvalidOperationException(ClipDock.Core.Localization.Text("ログイン画面にはMicrosoft Edge WebView2 Runtimeが必要です。Microsoft公式サイトからインストールしてください。")); }
     }
     private async Task<CoreWebView2Controller> CreateControllerAsync()
@@ -37,10 +45,22 @@ internal sealed class BrowserSession(Window owner) : IDisposable
         catch { controller = null; throw; }
     }
     private async Task<CoreWebView2> CoreAsync() => (await (controller ??= CreateControllerAsync())).CoreWebView2;
-    private async Task<List<SessionCookie>> CookiesAsync(string url)
+    private async Task<T> WithCoreAsync<T>(Func<CoreWebView2, Task<T>> use)
+    {
+        async Task<T> UseAsync() => await use(await CoreAsync());
+        try { return await UseAsync().WaitAsync(Patience); }
+        catch (Exception ex) when (!disposed && ex is InvalidOperationException or System.Runtime.InteropServices.COMException or TimeoutException)
+        {
+            // The session behind this object is gone, which may be noticed here before the event says so.
+            environment = null; controller = null;
+        }
+        try { return await UseAsync().WaitAsync(Patience); }
+        catch (TimeoutException) { throw new InvalidOperationException(ClipDock.Core.Localization.Text("ログイン情報を読み込めませんでした。アプリを開き直して再試行してください。")); }
+    }
+    private Task<List<SessionCookie>> CookiesAsync(string url) => WithCoreAsync(core => CookiesAsync(core, url));
+    private static async Task<List<SessionCookie>> CookiesAsync(CoreWebView2 core, string url)
     {
         var result = new List<SessionCookie>();
-        var core = await CoreAsync();
         foreach (var origin in SiteSessionScope.CookieOrigins(url))
         {
             var cookies = await core.CookieManager.GetCookiesAsync(origin);
@@ -53,7 +73,10 @@ internal sealed class BrowserSession(Window owner) : IDisposable
     {
         if (!request.UseLogin || SiteSessionScope.CookieOrigins(request.Url).Length == 0 || !Directory.Exists(profileDirectory)) return null;
         ct.ThrowIfCancellationRequested();
-        var cookies = await CookiesAsync(request.Url);
+        List<SessionCookie> cookies;
+        // Most videos need no login: without a readable session the save goes on, and a site that does ask for one says so.
+        try { cookies = await CookiesAsync(request.Url); }
+        catch (Exception ex) when (ex is InvalidOperationException or System.Runtime.InteropServices.COMException) { return null; }
         ct.ThrowIfCancellationRequested();
         return HasLogin(request.Url, cookies) ? SessionCookieFile.Create(request.Url, cookies, Path.Combine(AppPaths.Data, "sessions")) : null;
     }
@@ -81,8 +104,7 @@ internal sealed class BrowserSession(Window owner) : IDisposable
     }
     internal async Task ClearAsync()
     {
-        var core = await CoreAsync();
-        await core.Profile.ClearBrowsingDataAsync(CoreWebView2BrowsingDataKinds.AllProfile);
+        await WithCoreAsync(async core => { await core.Profile.ClearBrowsingDataAsync(CoreWebView2BrowsingDataKinds.AllProfile); return true; });
         await RefreshStatusAsync();
     }
     public void Dispose()

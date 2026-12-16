@@ -35,7 +35,7 @@ public static class DownloadPlan
             // the site are not repeated, apart from single fragments.
             "--socket-timeout", "30", "--retries", "8", "--fragment-retries", "6", "--retry-sleep", "exp=1:20", "--retry-sleep", "fragment:exp=1:20", "--abort-on-unavailable-fragments",
             "--ffmpeg-location", tools, "--js-runtimes", "deno:" + Path.Combine(tools, AppPaths.Executable("deno")),
-            "--paths", Path.GetFullPath(output), "--paths", "temp:" + WorkDirectory(output, jobId), "--output", $"{FileName(jobId)}.%(ext)s",
+            "--paths", Path.GetFullPath(output), "--paths", "temp:" + WorkDirectory(output, jobId), "--output", $"{FileName(jobId, WorkDirectory(output, jobId))}.%(ext)s",
             "--progress-template", "download:CLIPDOCK_PROGRESS %(progress)j",
             "--print", "before_dl:CLIPDOCK_ENTRY %(.{playlist_index,n_entries,playlist_title})j",
             "--print", "before_dl:CLIPDOCK_TITLE %(title)j", "--print", "before_dl:CLIPDOCK_PARTS %(requested_formats.:.format_id)j",
@@ -63,7 +63,14 @@ public static class DownloadPlan
     // Title, the site's id and the job, with the position for one of several videos: sites tell those apart only at the end of
     // the title and id, which the limits cut off, and videos of the same name are skipped as already saved. The limits add up
     // to less than --trim-filenames, so the end that keeps names apart is never cut.
-    private static string FileName(string jobId) => $"%(title).90B [%(id).50B]-{jobId[..8]}%(playlist_index&-{{}}|)s";
+    // Windows refuses paths of 260 characters and more unless it is set up for them: in a deep folder the title gives way,
+    // leaving room for the engine's own endings (".f137.mp4.part-Frag1234.part").
+    private static string FileName(string jobId, string work)
+    {
+        const int rest = 2 + 50 + 2 + 8 + 5, endings = 30;
+        var title = OperatingSystem.IsWindows() ? Math.Clamp(259 - work.Length - 1 - endings - rest, 20, 90) : 90;
+        return $"%(title).{title}B [%(id).50B]-{jobId[..8]}%(playlist_index&-{{}}|)s";
+    }
 
     public static string WorkDirectory(string output, string jobId)
     {
@@ -150,10 +157,12 @@ public sealed class DownloadProgressTracker
             int Number(string key) => value.RootElement.TryGetProperty(key, out var p) && p.ValueKind == JsonValueKind.Number && p.TryGetInt32(out var n) ? n : 1;
             Entry = Math.Clamp(Number("playlist_index"), 1, 1000);
             Entries = Math.Clamp(Number("n_entries"), Entry, 1000);
-            EntriesTitle = value.RootElement.TryGetProperty("playlist_title", out var title) && title.ValueKind == JsonValueKind.String ? title.GetString()! : "";
+            EntriesTitle = "";
             finished.Clear(); partCount = 1; unnamedPart = 0; lastFinished = false;
+            if (value.RootElement.TryGetProperty("playlist_title", out var title) && title.ValueKind == JsonValueKind.String) EntriesTitle = title.GetString()!;
         }
-        catch (JsonException) { }
+        // InvalidOperationException: a title cut in the middle of an emoji. The video goes by its own title then.
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException) { }
     }
 
     public void SetParts(string json)

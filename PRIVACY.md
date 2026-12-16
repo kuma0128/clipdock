@@ -61,6 +61,7 @@ Windows固有のログイン画面・保存タブ・保存場所は以下に記�
 | `%LOCALAPPDATA%\ClipDock\updates` | 自動アップデート用にダウンロードしたインストーラー。SHA-256を確認できたものだけを残し、次の確認や更新の後に削除します。更新の記録 `update-installing.txt` と `update-install.log` は同じ階層に置きます |
 | `%LOCALAPPDATA%\ClipDock\browser-profile` | 専用ログイン画面のCookie、サイトの保存データ、閲覧データ。Windows・WebView2が管理し、有効期限、サイトでのログアウト、アプリの「ログイン情報を削除」等に従って保持します |
 | `%LOCALAPPDATA%\ClipDock\sessions` | 保存処理中の一時Cookieファイル。暗号化されていません。フォルダーのアクセス権を現在のWindowsユーザーに限定します |
+| `%LOCALAPPDATA%\ClipDock\engine-temp` | 保存処理中に保存エンジンが展開する一時ファイル。完了・失敗・キャンセル時に削除し、異常終了で残ったものは次回起動時に削除します（macOS版も同じです） |
 | ユーザーが選んだ保存先 | 完成した動画・音声。ユーザーが削除するまで残ります |
 | 保存先の `.clipdock-work/<job-id>/` | 取得・変換中の作業ファイル。完了時に削除。キャンセル・失敗・アプリ終了時は再試行用に保持し、一覧の「×」で項目を外すと削除します |
 

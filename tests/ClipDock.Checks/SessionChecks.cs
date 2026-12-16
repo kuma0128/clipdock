@@ -65,6 +65,7 @@ internal static class SessionChecks
                 var source = new[]
                 {
                     new SessionCookie(".x.com", "/", "auth_token", "synthetic-private-value", true, true, 0),
+                    new SessionCookie(".x.com", "/", "night_mode", "0", true, false, 0),
                     new SessionCookie(".youtube.com", "/", "SID", "other-service", true, true, 0),
                     new SessionCookie(".x.com", "/", "bad", "bad\ninjected", true, true, 0),
                     new SessionCookie(".x.com", "/", "expired", "old-value", true, false, 1)
@@ -74,8 +75,9 @@ internal static class SessionChecks
                 {
                     path = file.FilePath;
                     var lines = File.ReadAllLines(path);
-                    Assert(lines.Length == 2 && lines[1].StartsWith("#HttpOnly_.x.com\tTRUE\t/\tTRUE\t0\tauth_token\t"));
+                    Assert(lines.Length == 3 && lines[1].StartsWith("#HttpOnly_.x.com\tTRUE\t/\tTRUE\t0\tauth_token\t"));
                     Assert(!file.Redact("error synthetic-private-value " + path).Contains("synthetic-private-value"));
+                    Assert(file.Redact("HTTP Error 404: Not Found") == "HTTP Error 404: Not Found", "a setting like \"0\" is no secret and must not garble a message");
                     if (OperatingSystem.IsWindows()) Assert(OnlyCurrentUserAllowed(path));
                     else
                     {

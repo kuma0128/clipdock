@@ -7,6 +7,8 @@ internal static class DownloadSmokeChecks
 {
     public static async Task<int> RunAsync(string tools, string server, string output)
     {
+        // Away from the real settings of whoever runs this.
+        AppPaths.UseDataDirectory(Path.GetFullPath(Path.Combine(output, "..", "data")));
         var queue = new DownloadScheduler(2);
         var dispatchGate = new object();
         var jobs = new List<DownloadItem>();
@@ -104,7 +106,8 @@ internal static class DownloadSmokeChecks
             await queue.StopAsync().WaitAsync(TimeSpan.FromSeconds(15));
             if (first.State != "cancelled" || second.State != "cancelled" || !pendingOperation.Completion.IsCanceled)
                 throw new Exception("Shutdown failed to cancel all operations.");
-            Console.WriteLine("PASS shutdown waits for all engines");
+            if (Directory.EnumerateDirectories(AppPaths.EngineTemp).Any()) throw new Exception("A stopped engine left its unpacked copy behind.");
+            Console.WriteLine("PASS shutdown waits for all engines, and stopped engines leave no temporary files");
 
             foreach (var job in jobs.Where(j => j.IsCompleted))
             {

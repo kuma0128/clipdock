@@ -69,10 +69,7 @@ public partial class MainWindow : Window
         trayIcon = new TrayIcon(ShowFromTray, RequestExit);
         VersionLabel.Text = $"ClipDock  {typeof(MainWindow).Assembly.GetName().Version?.ToString(3)}  /  Windows";
         Directory.CreateDirectory(AppPaths.Data);
-        var oldSessions = Path.Combine(AppPaths.Data, "sessions");
-        if (Directory.Exists(oldSessions))
-            foreach (var file in Directory.EnumerateFiles(oldSessions, "*.cookies"))
-                try { File.Delete(file); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        AppPaths.SweepTemporary();
         JobList.ItemsSource = library.Jobs;
         library.StateChanged += RefreshSummary;
         library.ProgressChanged += ShowTaskbarProgress;

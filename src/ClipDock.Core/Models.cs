@@ -70,6 +70,22 @@ public sealed record DownloadRequest
 
 public static class AppPaths
 {
+    // yt-dlp unpacks itself (about 30 MB) into the temporary folder and cleans up when it ends by itself. A cancelled one
+    // cannot, so every save gives it a folder of its own here.
+    public static string EngineTemp => Path.Combine(Data, "engine-temp");
+
+    // What a crash or power loss left behind: the temporary sign-in cookies and the engine's unpacked copies.
+    public static void SweepTemporary()
+    {
+        void Try(Action action) { try { action(); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } }
+        Try(() =>
+        {
+            var sessions = Path.Combine(Data, "sessions");
+            if (Directory.Exists(sessions)) foreach (var file in Directory.EnumerateFiles(sessions, "*.cookies")) Try(() => File.Delete(file));
+        });
+        Try(() => { if (Directory.Exists(EngineTemp)) Directory.Delete(EngineTemp, true); });
+    }
+
     // A settings or history file that cannot be read is about to be replaced by a new one: keep it beside the new file as
     // "<name>.unreadable", so what it holds is not lost for good.
     public static void SetAside(string file)

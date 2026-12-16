@@ -10,6 +10,8 @@ public sealed class SessionCookieFile : IDisposable
 {
     public string FilePath { get; }
     private readonly string[] values;
+    // Shorter values ("0", "en") are settings, not secrets, and are part of ordinary words and numbers in a message.
+    private const int MinimumSecret = 8;
     private SessionCookieFile(string filePath, string[] secrets) { FilePath = filePath; values = secrets; }
 
     public static SessionCookieFile? Create(string url, IEnumerable<SessionCookie> source, string directory)
@@ -49,7 +51,7 @@ public sealed class SessionCookieFile : IDisposable
                     c.Path, c.Secure ? "TRUE" : "FALSE", c.Expires.ToString(System.Globalization.CultureInfo.InvariantCulture), c.Name, c.Value));
         }
         catch { try { File.Delete(path); } catch (IOException) { } catch (UnauthorizedAccessException) { } throw; }
-        return new(path, cookies.Select(c => c.Value).Distinct().OrderByDescending(v => v.Length).ToArray());
+        return new(path, cookies.Select(c => c.Value).Where(v => v.Length >= MinimumSecret).Distinct().OrderByDescending(v => v.Length).ToArray());
     }
     public string Redact(string line)
     {
