@@ -63,9 +63,6 @@ public static class ToolInstaller
     internal static async Task InstallWithClientAsync(string destination, HttpClient client, IProgress<string>? progress = null, CancellationToken ct = default, DateTimeOffset? clock = null)
     {
         var now = clock ?? DateTimeOffset.UtcNow;
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        deadline.CancelAfter(TimeSpan.FromMinutes(20));
-        ct = deadline.Token;
         ct.ThrowIfCancellationRequested();
         destination = Path.GetFullPath(destination);
         Directory.CreateDirectory(destination);
@@ -73,7 +70,8 @@ public static class ToolInstaller
         using var installLock = AcquireInstallLock(destination);
         // A crash or power loss mid-install leaves hundreds of MB behind; nothing else uses these folders.
         foreach (var stale in Directory.EnumerateDirectories(destination, ".staging-*"))
-            try { Directory.Delete(stale, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            TryDelete(stale);
+        RecoverBackup(destination);
         var installed = ReadInstalled(destination);
         var plans = new List<(Component Component, InstalledComponent Release, bool Reuse)>();
         foreach (var component in Components)
@@ -92,8 +90,13 @@ public static class ToolInstaller
             plans.Add((component, release, reusable));
         }
         ct.ThrowIfCancellationRequested();
+        var downloads = Path.Combine(destination, DownloadFolder);
+        if (Directory.Exists(downloads))
+            foreach (var file in Directory.EnumerateFiles(downloads).Where(file => !plans.Any(plan => !plan.Reuse && Path.GetFileName(file) == DownloadName(plan.Release))))
+                try { File.Delete(file); } catch (IOException) { } catch (UnauthorizedAccessException) { }
         if (plans.All(plan => plan.Reuse))
         {
+            CleanUp();
             progress?.Report(ClipDock.Core.Localization.Text("ダウンロードエンジンは最新版です。再ダウンロードは不要です。"));
             return;
         }
@@ -106,13 +109,101 @@ public static class ToolInstaller
             foreach (var (component, release, reuse) in plans)
                 versions.Add(reuse
                     ? await CopyInstalledAsync(destination, staging, release, ct)
-                    : await DownloadComponentAsync(staging, component, release, client, progress, ct) with { InstalledAt = now });
+                    : await DownloadComponentAsync(downloads, staging, component, release, client, progress, ct) with { InstalledAt = now });
             await File.WriteAllTextAsync(Path.Combine(staging, "versions.json"), JsonSerializer.Serialize(versions, Json.Options), ct);
             ct.ThrowIfCancellationRequested();
             PromoteStagedPackage(staging, destination);
+            CleanUp();
             progress?.Report(ClipDock.Core.Localization.Text("ダウンロードエンジンの準備ができました。"));
         }
-        finally { try { Directory.Delete(staging, true); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
+        finally { TryDelete(staging); }
+
+        // With a complete engine in place, finished downloads and what an interrupted swap left are only taking space.
+        void CleanUp()
+        {
+            TryDelete(downloads);
+            foreach (var backup in Directory.EnumerateDirectories(destination, ".backup-*")) TryDelete(backup);
+        }
+    }
+
+    private static void TryDelete(string directory)
+    {
+        try { if (Directory.Exists(directory)) Directory.Delete(directory, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+    }
+
+    // The power went out, or a file was locked, between moving the old engine out and the new one in: what is missing comes
+    // back from the old one, so saving works again even offline. Components that do not match are fetched as usual.
+    private static void RecoverBackup(string destination)
+    {
+        foreach (var backup in Directory.EnumerateDirectories(destination, ".backup-*"))
+        {
+            if (IsReady(destination)) return;
+            foreach (var source in Directory.EnumerateFileSystemEntries(backup))
+            {
+                var target = Path.Combine(destination, Path.GetFileName(source));
+                if (File.Exists(target) || Directory.Exists(target)) continue;
+                try { if (Directory.Exists(source)) Directory.Move(source, target); else File.Move(source, target); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            }
+        }
+    }
+
+    // Downloads are kept by their checksum until the whole engine is installed: a slow or broken line continues where it
+    // stopped, in this attempt and in the next, instead of starting 200 MB over again.
+    private const string DownloadFolder = ".downloads";
+    private static string DownloadName(InstalledComponent release) => release.Sha256.ToLowerInvariant();
+    // There is no limit on the whole time, only on the time nothing arrives. Set shorter by the checks.
+    internal static TimeSpan Stall { get; set; } = TimeSpan.FromSeconds(60);
+    internal static TimeSpan Pause { get; set; } = TimeSpan.FromSeconds(2);
+
+    private static async Task<string> DownloadArchiveAsync(string folder, Component component, InstalledComponent release, HttpClient client,
+        IProgress<string>? progress, CancellationToken ct)
+    {
+        Directory.CreateDirectory(folder);
+        var file = Path.Combine(folder, DownloadName(release));
+        long Length() => File.Exists(file) ? new FileInfo(file).Length : 0;
+        for (var failures = 0; ;)
+        {
+            var before = Length();
+            try { await ReceiveAsync(before); break; }
+            catch (Exception ex) when (!ct.IsCancellationRequested && (ex is IOException or OperationCanceledException ||
+                ex is HttpRequestException { StatusCode: null or >= System.Net.HttpStatusCode.InternalServerError }))
+            {
+                failures = Length() > before ? 1 : failures + 1;
+                if (failures >= 5) throw;
+                await Task.Delay(Pause * failures, ct);
+            }
+        }
+        if (release.Sha256.Equals(await HashFileAsync(file, ct), StringComparison.OrdinalIgnoreCase)) return file;
+        File.Delete(file);
+        throw new IOException(ClipDock.Core.Localization.Format($"{component.Asset} の整合性確認に失敗しました。再実行してください。"));
+
+        async Task ReceiveAsync(long have)
+        {
+            using var stall = StallLimit(ct);
+            using var request = new HttpRequestMessage(HttpMethod.Get, release.Url);
+            if (have > 0) request.Headers.Range = new System.Net.Http.Headers.RangeHeaderValue(have, null);
+            using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, stall.Token);
+            // Nothing follows what is there: it is complete, or not this file, which the checksum tells.
+            if (have > 0 && response.StatusCode == System.Net.HttpStatusCode.RequestedRangeNotSatisfiable) return;
+            response.EnsureSuccessStatusCode();
+            var continues = response.StatusCode == System.Net.HttpStatusCode.PartialContent && response.Content.Headers.ContentRange?.From == have;
+            await using var input = await response.Content.ReadAsStreamAsync(stall.Token);
+            await using var output = new FileStream(file, continues ? FileMode.Append : FileMode.Create, FileAccess.Write, FileShare.None);
+            var buffer = new byte[128 * 1024];
+            var received = continues ? have : 0;
+            long reported = -1;
+            while (true)
+            {
+                stall.CancelAfter(Stall);
+                var count = await input.ReadAsync(buffer, stall.Token);
+                if (count == 0) return;
+                await output.WriteAsync(buffer.AsMemory(0, count), ct);
+                received += count;
+                var mb = received / 1024 / 1024;
+                if (mb != reported) { progress?.Report(ClipDock.Core.Localization.Format($"{component.Asset} を取得中 · {mb} MB")); reported = mb; }
+            }
+        }
     }
 
     private static List<InstalledComponent> ReadInstalled(string destination)
@@ -191,30 +282,10 @@ public static class ToolInstaller
         return release;
     }
 
-    private static async Task<InstalledComponent> DownloadComponentAsync(string staging, Component component, InstalledComponent release,
+    private static async Task<InstalledComponent> DownloadComponentAsync(string downloads, string staging, Component component, InstalledComponent release,
         HttpClient client, IProgress<string>? progress, CancellationToken ct)
     {
-        var archive = Path.Combine(staging, component.Asset);
-        using (var response = await client.GetAsync(release.Url, HttpCompletionOption.ResponseHeadersRead, ct))
-        {
-            response.EnsureSuccessStatusCode();
-            await using var input = await response.Content.ReadAsStreamAsync(ct);
-            await using var output = File.Create(archive);
-            var buffer = new byte[128 * 1024];
-            long received = 0;
-            long reported = -1;
-            while (true)
-            {
-                var count = await input.ReadAsync(buffer, ct);
-                if (count == 0) break;
-                await output.WriteAsync(buffer.AsMemory(0, count), ct);
-                received += count;
-                var mb = received / 1024 / 1024;
-                if (mb != reported) { progress?.Report(ClipDock.Core.Localization.Format($"{component.Asset} を取得中 · {mb} MB")); reported = mb; }
-            }
-        }
-        if (!release.Sha256.Equals(await HashFileAsync(archive, ct), StringComparison.OrdinalIgnoreCase))
-            throw new IOException(ClipDock.Core.Localization.Format($"{component.Asset} の整合性確認に失敗しました。再実行してください。"));
+        var archive = await DownloadArchiveAsync(downloads, component, release, client, progress, ct);
         var folder = Path.Combine(staging, component.LicenseFolder);
         Directory.CreateDirectory(folder);
         if (component.Asset.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
@@ -228,16 +299,17 @@ public static class ToolInstaller
             foreach (var entry in zip.Entries.Where(e => e.Name.Contains("license", StringComparison.OrdinalIgnoreCase) || e.Name.Contains("copying", StringComparison.OrdinalIgnoreCase)))
                 if (entry.Name.Length > 0) entry.ExtractToFile(Path.Combine(folder, Path.GetFileName(entry.Name)), true);
         }
-        // A release asset that is the executable itself (macOS) is stored under the engine's own file name.
-        else if (component.Names is [var executable] && executable != component.Asset)
-            File.Move(archive, Path.Combine(staging, executable));
+        // A release asset that is the executable itself is stored under the engine's own file name.
+        else if (component.Names is [var executable])
+            File.Copy(archive, Path.Combine(staging, executable));
         if (!OperatingSystem.IsWindows())
             foreach (var name in component.Names)
                 File.SetUnixFileMode(Path.Combine(staging, name), UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute |
                     UnixFileMode.GroupRead | UnixFileMode.GroupExecute | UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
         foreach (var licenseFile in component.Licenses)
         {
-            var text = await client.GetStringAsync(component.LicenseUrl(release.Tag, licenseFile), ct);
+            using var stall = StallLimit(ct);
+            var text = await client.GetStringAsync(component.LicenseUrl(release.Tag, licenseFile), stall.Token);
             await File.WriteAllTextAsync(Path.Combine(folder, licenseFile), text, ct);
         }
         var files = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -311,11 +383,19 @@ public static class ToolInstaller
         }
     }
 
+    private static CancellationTokenSource StallLimit(CancellationToken ct)
+    {
+        var stall = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        stall.CancelAfter(Stall);
+        return stall;
+    }
+
     private static async Task<JsonDocument> GetReleaseAsync(string repo, HttpClient client, CancellationToken ct)
     {
+        using var stall = StallLimit(ct);
         try
         {
-            return await client.GetFromJsonAsync<JsonDocument>($"https://api.github.com/repos/{repo}/releases/latest", ct)
+            return await client.GetFromJsonAsync<JsonDocument>($"https://api.github.com/repos/{repo}/releases/latest", stall.Token)
                 ?? throw new IOException(ClipDock.Core.Localization.Text("配布情報を取得できませんでした。"));
         }
         // Unauthenticated GitHub API calls are limited per IP address (shared offices, VPNs).

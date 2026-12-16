@@ -534,12 +534,14 @@ public partial class MainWindow : Window
         var checkedEngine = false;
         try
         {
-            await ToolInstaller.InstallAsync(AppPaths.Tools, new Progress<string>(message =>
+            var progress = new Progress<string>(message =>
             {
                 if (installCancellation != cancellation) return;
                 if (quiet) { EngineStatus.Text = message; cancellation.CancelAfter(patience); }
                 else SetupText.Text = ClipDock.Core.Localization.Text("初期セットアップ中: ") + message;
-            }), cancellation.Token);
+            });
+            // Away from the window's thread: unpacking and copying hundreds of megabytes would freeze it.
+            await Task.Run(() => ToolInstaller.InstallAsync(AppPaths.Tools, progress, cancellation.Token));
             checkedEngine = true;
         }
         catch (OperationCanceledException) when (quiet) { }

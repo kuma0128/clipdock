@@ -117,6 +117,62 @@ internal static class ToolInstallerChecks
             Assert((await InstallAfterAsync(0)).Count == 1 && Ffmpeg().Contains("fourth"));
         });
 
+        Async("a broken line continues where it stopped, and the next attempt keeps what is already there", async () =>
+        {
+            using var fixture = new Fixture();
+            const string ffmpeg = "ffmpeg-master-latest-win64-gpl.zip";
+            // The connection drops twice halfway, then works.
+            fixture.Cuts[ffmpeg] = new([20, 15]);
+            await fixture.InstallAsync();
+            Assert(ToolInstaller.IsReady(fixture.Destination) && fixture.Ranges.SequenceEqual([(ffmpeg, 20L), (ffmpeg, 35L)]), string.Join(", ", fixture.Ranges));
+            Assert(!Directory.Exists(Path.Combine(fixture.Destination, ".downloads")));
+
+            // It drops for good: the install fails, and only the rest of that file is fetched next time.
+            foreach (var release in fixture.Releases.Values) release.Update("second");
+            fixture.Cuts[ffmpeg] = new([30, 0, 0, 0, 0, 0]);
+            fixture.Reset();
+            await ThrowsAsync<IOException>(() => fixture.InstallAsync(31));
+            Assert(File.ReadAllText(Path.Combine(fixture.Destination, "yt-dlp.exe")).Contains("first"), "the old engine stays until everything is there");
+            fixture.Cuts.Clear();
+            fixture.Reset();
+            await fixture.InstallAsync(31);
+            Assert(fixture.Ranges.SequenceEqual([("yt-dlp.exe", (long)fixture.Releases["yt-dlp/yt-dlp"].Content.Length), (ffmpeg, 30L)]), string.Join(", ", fixture.Ranges));
+            Assert(File.ReadAllText(Path.Combine(fixture.Destination, "ffmpeg.exe")).Contains("second") && !Directory.Exists(Path.Combine(fixture.Destination, ".downloads")));
+        });
+
+        Async("a partial download that does not match is discarded, not built upon", async () =>
+        {
+            using var fixture = new Fixture();
+            var content = fixture.Releases["denoland/deno"].Content;
+            var partial = Path.Combine(fixture.Destination, ".downloads", Convert.ToHexString(SHA256.HashData(content)).ToLowerInvariant());
+            Directory.CreateDirectory(Path.GetDirectoryName(partial)!);
+            File.WriteAllText(partial, "something else");
+            await ThrowsAsync<IOException>(() => fixture.InstallAsync());
+            Assert(!File.Exists(partial));
+            await fixture.InstallAsync();
+            Assert(ToolInstaller.IsReady(fixture.Destination));
+        });
+
+        Async("an engine swap cut off by a power loss is undone, even offline, and leaves nothing behind", async () =>
+        {
+            using var fixture = new Fixture();
+            await fixture.InstallAsync();
+            var before = fixture.Snapshot();
+            var backup = Path.Combine(fixture.Destination, ".backup-0123");
+            Directory.CreateDirectory(backup);
+            foreach (var name in new[] { "yt-dlp.exe", "ffmpeg.exe", "versions.json" }) File.Move(Path.Combine(fixture.Destination, name), Path.Combine(backup, name));
+            Assert(!ToolInstaller.IsReady(fixture.Destination));
+            fixture.OnRequest = _ => throw new HttpRequestException("offline");
+            await ThrowsAsync<HttpRequestException>(() => fixture.InstallAsync());
+            Assert(ToolInstaller.IsReady(fixture.Destination), "saving works again without a connection");
+            fixture.OnRequest = null;
+            File.WriteAllText(Path.Combine(backup, "deno.exe"), "left over");
+            fixture.Reset();
+            await fixture.InstallAsync();
+            Assert(fixture.AssetRequests.Count == 0 && !Directory.Exists(backup));
+            fixture.AssertContents(before);
+        });
+
         Async("legacy version labels without verified file hashes require one repair before reuse", async () =>
         {
             using var fixture = new Fixture();
@@ -225,6 +281,13 @@ internal static class ToolInstallerChecks
         }
     }
 
+    // Delivers what it has, then fails as a dropped connection does.
+    private sealed class BrokenStream(byte[] bytes) : MemoryStream(bytes)
+    {
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) =>
+            Position < Length ? base.ReadAsync(buffer, cancellationToken) : throw new IOException("The connection was closed.");
+    }
+
     private sealed class Fixture : IDisposable, IProgress<string>
     {
         public string Root { get; } = Path.Combine(Path.GetTempPath(), "ClipDock-installer-check-" + Guid.NewGuid().ToString("N"));
@@ -235,8 +298,12 @@ internal static class ToolInstallerChecks
         public List<string> AssetRequests => Requests.Where(url => url.Host == "downloads.example").Select(url => Path.GetFileName(url.AbsolutePath)).ToList();
         public Action<Uri>? OnRequest { get; set; }
         private readonly HttpClient client;
+        // How many bytes of an asset arrive before the connection breaks, one entry per request.
+        public Dictionary<string, Queue<int>> Cuts { get; } = [];
+        public List<(string Asset, long From)> Ranges { get; } = [];
         public Fixture()
         {
+            ToolInstaller.Pause = TimeSpan.FromMilliseconds(1);
             Releases = new[]
             {
                 new Release("yt-dlp/yt-dlp", "yt-dlp.exe", "yt-dlp.exe"),
@@ -249,7 +316,7 @@ internal static class ToolInstallerChecks
         // One day for the whole check unless it moves on, so unchanged files are compared byte for byte, versions.json included.
         public DateTimeOffset Today { get; } = DateTimeOffset.UtcNow;
         public Task InstallAsync(double daysLater = 0) => ToolInstaller.InstallWithClientAsync(Destination, client, this, clock: Today.AddDays(daysLater));
-        public void Reset() { Requests.Clear(); Messages.Clear(); }
+        public void Reset() { Requests.Clear(); Messages.Clear(); Ranges.Clear(); }
         public void Report(string value) => Messages.Add(value);
         public Dictionary<string, (string Hash, DateTime Written)> Snapshot() => Directory.EnumerateFiles(Destination, "*", SearchOption.AllDirectories)
             .ToDictionary(path => Path.GetRelativePath(Destination, path), path => (Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path))), File.GetLastWriteTimeUtc(path)));
@@ -293,7 +360,18 @@ internal static class ToolInstallerChecks
                 else if (url.Host == "downloads.example")
                 {
                     var release = fixture.Releases.Values.Single(release => release.Url == url.AbsoluteUri);
-                    content = new ByteArrayContent(release.ServedContent ?? release.Content);
+                    var bytes = release.ServedContent ?? release.Content;
+                    var from = (int)(request.Headers.Range?.Ranges.Single().From ?? 0);
+                    if (request.Headers.Range is not null) fixture.Ranges.Add((release.Asset, from));
+                    if (from > 0 && from >= bytes.Length) return Task.FromResult(new HttpResponseMessage(HttpStatusCode.RequestedRangeNotSatisfiable));
+                    var rest = bytes[from..];
+                    content = fixture.Cuts.GetValueOrDefault(release.Asset)?.TryDequeue(out var arrives) == true
+                        ? new StreamContent(new BrokenStream(rest[..arrives])) : new ByteArrayContent(rest);
+                    if (from > 0)
+                    {
+                        content.Headers.ContentRange = new(from, bytes.Length - 1, bytes.Length);
+                        return Task.FromResult(new HttpResponseMessage(HttpStatusCode.PartialContent) { Content = content });
+                    }
                 }
                 else if (url.Host == "raw.githubusercontent.com") content = new StringContent("License " + url.AbsolutePath);
                 else throw new InvalidOperationException("Unexpected network request: " + url);
