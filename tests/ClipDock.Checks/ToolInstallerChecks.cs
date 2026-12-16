@@ -132,11 +132,13 @@ internal static class ToolInstallerChecks
             fixture.Cuts[ffmpeg] = new([30, 0, 0, 0, 0, 0]);
             fixture.Reset();
             await ThrowsAsync<IOException>(() => fixture.InstallAsync(31));
-            Assert(File.ReadAllText(Path.Combine(fixture.Destination, "yt-dlp.exe")).Contains("first"), "the old engine stays until everything is there");
+            // yt-dlp and Deno are in place all the same; FFmpeg, which works as it is, stays until the new one is complete.
+            string Installed(string name) => File.ReadAllText(Path.Combine(fixture.Destination, name));
+            Assert(Installed("yt-dlp.exe").Contains("second") && Installed("deno.exe").Contains("second") && Installed("ffmpeg.exe").Contains("first"));
             fixture.Cuts.Clear();
             fixture.Reset();
             await fixture.InstallAsync(31);
-            Assert(fixture.Ranges.SequenceEqual([("yt-dlp.exe", (long)fixture.Releases["yt-dlp/yt-dlp"].Content.Length), (ffmpeg, 30L)]), string.Join(", ", fixture.Ranges));
+            Assert(fixture.AssetRequests.SequenceEqual([ffmpeg]) && fixture.Ranges.SequenceEqual([(ffmpeg, 30L)]), string.Join(", ", fixture.Ranges));
             Assert(File.ReadAllText(Path.Combine(fixture.Destination, "ffmpeg.exe")).Contains("second") && !Directory.Exists(Path.Combine(fixture.Destination, ".downloads")));
         });
 
@@ -151,6 +153,28 @@ internal static class ToolInstallerChecks
             endless.Cuts["ffmpeg-master-latest-win64-gpl.zip"] = new(Enumerable.Repeat(20, 100));
             await ThrowsAsync<IOException>(() => endless.InstallAsync());
             Assert(endless.AssetRequests.Count(name => name.StartsWith("ffmpeg")) <= 6, $"{endless.AssetRequests.Count} requests");
+        });
+
+        Async("an engine without a working FFmpeg is only put in place complete", async () =>
+        {
+            using var fixture = new Fixture();
+            await fixture.InstallAsync();
+            foreach (var release in fixture.Releases.Values) release.Update("second");
+            File.WriteAllText(Path.Combine(fixture.Destination, "ffmpeg.exe"), "damaged");
+            fixture.Cuts["ffmpeg-master-latest-win64-gpl.zip"] = new([30, 0, 0, 0, 0, 0]);
+            await ThrowsAsync<IOException>(() => fixture.InstallAsync());
+            Assert(File.ReadAllText(Path.Combine(fixture.Destination, "yt-dlp.exe")).Contains("first"));
+        });
+
+        Async("a refusal that is not about continuing costs nothing of what is there", async () =>
+        {
+            using var fixture = new Fixture { RefuseRanges = HttpStatusCode.TooManyRequests };
+            var content = fixture.Releases["denoland/deno"].Content;
+            var partial = Path.Combine(fixture.Destination, ".downloads", Convert.ToHexString(SHA256.HashData(content)).ToLowerInvariant());
+            Directory.CreateDirectory(Path.GetDirectoryName(partial)!);
+            File.WriteAllBytes(partial, content[..40]);
+            await ThrowsAsync<HttpRequestException>(() => fixture.InstallAsync());
+            Assert(new FileInfo(partial).Length == 40);
         });
 
         Async("a partial download that does not match is discarded, not built upon", async () =>
@@ -314,7 +338,7 @@ internal static class ToolInstallerChecks
         // How many bytes of an asset arrive before the connection breaks, one entry per request.
         public Dictionary<string, Queue<int>> Cuts { get; } = [];
         public List<(string Asset, long From)> Ranges { get; } = [];
-        // Forbidden: a proxy that blocks them. OK: a server that ignores them and sends the whole file.
+        // TooManyRequests: for Deno only, whole or not. Forbidden: a proxy that blocks them. OK: a server that ignores them and sends the whole file.
         public HttpStatusCode? RefuseRanges { get; init; }
         public Fixture()
         {
@@ -378,6 +402,7 @@ internal static class ToolInstallerChecks
                     var bytes = release.ServedContent ?? release.Content;
                     var from = (int)(request.Headers.Range?.Ranges.Single().From ?? 0);
                     if (request.Headers.Range is not null) fixture.Ranges.Add((release.Asset, from));
+                    if (fixture.RefuseRanges == HttpStatusCode.TooManyRequests && release.Asset.StartsWith("deno")) return Task.FromResult(new HttpResponseMessage(HttpStatusCode.TooManyRequests));
                     if (from > 0 && fixture.RefuseRanges == HttpStatusCode.Forbidden) return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Forbidden));
                     if (fixture.RefuseRanges == HttpStatusCode.OK) from = 0;
                     if (from > 0 && from >= bytes.Length) return Task.FromResult(new HttpResponseMessage(HttpStatusCode.RequestedRangeNotSatisfiable));

@@ -56,15 +56,21 @@ internal static class Program
         try
         {
             if (!OperatingSystem.IsMacOS() || File.ReadAllText(RunningCopyFile) is not { Length: > 0 } running || !Directory.Exists(running)) return false;
-            // The note is from an earlier run of this very copy: a version that writes none is running, and opening the noted
-            // one would only start this again.
-            if (running == Bundle()) return false;
+            // The note names this very copy. Either it runs already, or the note is from an earlier run and what runs is a
+            // version that writes none; opening the noted one would then only start this again.
+            if (running == Bundle() && !RunsFrom(running)) return false;
             // Once this process is gone, so that macOS does not take it for the running ClipDock.
             if (!AppPaths.UsesCustomDataDirectory) Shell.OpenLater(running);
             return true;
         }
         catch (Exception ex) when (Shell.IsOpenFailure(ex)) { return false; }
     }
+
+    private static bool RunsFrom(string bundle) => System.Diagnostics.Process.GetProcessesByName("ClipDock").Any(process =>
+    {
+        try { return process.Id != Environment.ProcessId && process.MainModule?.FileName?.StartsWith(bundle + "/", StringComparison.Ordinal) == true; }
+        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { return false; }
+    });
 
     // Used by scripts/test-mac.sh: proves the bundle finds its own executable and writes a valid agent, away from the real folder.
     private static int CheckLoginItem(string agents)

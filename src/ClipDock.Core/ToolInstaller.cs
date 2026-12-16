@@ -74,14 +74,16 @@ public static class ToolInstaller
         RecoverBackup(destination);
         var installed = ReadInstalled(destination);
         var plans = new List<(Component Component, InstalledComponent Release, bool Reuse)>();
+        // FFmpeg that is only due for its monthly refresh and works as it is.
+        InstalledComponent? postponed = null;
         foreach (var component in Components)
         {
             progress?.Report(ClipDock.Core.Localization.Format($"{component.Repository} の配布情報を取得しています…"));
             var release = await ReadReleaseAsync(component, client, ct);
             var previous = installed.Where(v => v.Repository == component.Repository && v.Asset == component.Asset).ToArray();
-            var reusable = previous.Length == 1 && previous[0].Tag == release.Tag &&
-                (release.Sha256.Equals(previous[0].Sha256, StringComparison.OrdinalIgnoreCase) || component.Keeps(previous[0], now)) &&
-                await VerifyInstalledAsync(destination, component, previous[0].Files, ct);
+            var intact = previous.Length == 1 && previous[0].Tag == release.Tag && await VerifyInstalledAsync(destination, component, previous[0].Files, ct);
+            var reusable = intact && (release.Sha256.Equals(previous[0].Sha256, StringComparison.OrdinalIgnoreCase) || component.Keeps(previous[0], now));
+            if (intact && !reusable && component.KeepFor is not null) postponed = previous[0];
             if (reusable)
             {
                 release = previous[0];
@@ -101,22 +103,35 @@ public static class ToolInstaller
             return;
         }
 
-        var staging = Path.Combine(destination, ".staging-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(staging);
-        try
+        // yt-dlp is what a save may be waiting for, and small. It is put in place before the 200 MB of FFmpeg are fetched, so
+        // that a slow line or a save that cannot wait does not leave the old one for another time.
+        if (postponed is not null && plans.Any(plan => !plan.Reuse && plan.Component.KeepFor is null))
         {
-            var versions = new List<InstalledComponent>();
-            foreach (var (component, release, reuse) in plans)
-                versions.Add(reuse
-                    ? await CopyInstalledAsync(destination, staging, release, ct)
-                    : await DownloadComponentAsync(downloads, staging, component, release, client, progress, ct) with { InstalledAt = now });
-            await File.WriteAllTextAsync(Path.Combine(staging, "versions.json"), JsonSerializer.Serialize(versions, Json.Options), ct);
-            ct.ThrowIfCancellationRequested();
-            PromoteStagedPackage(staging, destination);
-            CleanUp();
-            progress?.Report(ClipDock.Core.Localization.Text("ダウンロードエンジンの準備ができました。"));
+            var placed = await ReplaceAsync([.. plans.Select(plan => plan.Component.KeepFor is null ? plan : (plan.Component, postponed, true))]);
+            plans = [.. plans.Select((plan, index) => plan.Component.KeepFor is null ? (plan.Component, placed[index], true) : plan)];
         }
-        finally { TryDelete(staging); }
+        await ReplaceAsync(plans);
+        CleanUp();
+        progress?.Report(ClipDock.Core.Localization.Text("ダウンロードエンジンの準備ができました。"));
+
+        async Task<List<InstalledComponent>> ReplaceAsync(List<(Component Component, InstalledComponent Release, bool Reuse)> parts)
+        {
+            var staging = Path.Combine(destination, ".staging-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(staging);
+            try
+            {
+                var versions = new List<InstalledComponent>();
+                foreach (var (component, release, reuse) in parts)
+                    versions.Add(reuse
+                        ? await CopyInstalledAsync(destination, staging, release, ct)
+                        : await DownloadComponentAsync(downloads, staging, component, release, client, progress, ct) with { InstalledAt = now });
+                await File.WriteAllTextAsync(Path.Combine(staging, "versions.json"), JsonSerializer.Serialize(versions, Json.Options), ct);
+                ct.ThrowIfCancellationRequested();
+                PromoteStagedPackage(staging, destination);
+                return versions;
+            }
+            finally { TryDelete(staging); }
+        }
 
         // With a complete engine in place, finished downloads and what an interrupted swap left are only taking space.
         void CleanUp()
@@ -163,12 +178,14 @@ public static class ToolInstaller
         var file = Path.Combine(folder, DownloadName(release));
         long Length() => File.Exists(file) ? new FileInfo(file).Length : 0;
         long furthest = Length();
+        var whole = false;
         for (var failures = 0; ;)
         {
             var before = Length();
-            try { await ReceiveAsync(before); break; }
-            // Something on the way, such as a proxy, refuses to continue a file: take it from the start.
-            catch (HttpRequestException ex) when (before > 0 && ex.StatusCode is >= System.Net.HttpStatusCode.BadRequest and < System.Net.HttpStatusCode.InternalServerError) { File.Delete(file); }
+            try { await ReceiveAsync(whole ? 0 : before); break; }
+            // Something on the way, such as a proxy, refuses to continue a file: ask for all of it. What is there is only
+            // replaced once that is answered, as the refusal may be about something else, such as too many requests.
+            catch (HttpRequestException ex) when (before > 0 && !whole && ex.StatusCode is >= System.Net.HttpStatusCode.BadRequest and < System.Net.HttpStatusCode.InternalServerError) { whole = true; }
             catch (Exception ex) when (!ct.IsCancellationRequested && (ex is IOException or OperationCanceledException ||
                 ex is HttpRequestException { StatusCode: null or >= System.Net.HttpStatusCode.InternalServerError }))
             {
