@@ -1013,5 +1013,15 @@
     "Another program is using the files of the last attempt. Wait a moment and retry.",
     "其他程序正在使用上次的临时文件。请稍候再重试。",
     "Otro programa está usando los archivos del intento anterior. Espera un momento y reinténtalo."
+  ],
+  "ページの動画の並びが、前回の保存から変わっています。URLを入力し直して、新しく保存してください。": [
+    "The videos on the page are no longer the ones of the last attempt. Enter the URL again to save them anew.",
+    "页面上的视频与上次保存时不同。请重新输入网址并重新保存。",
+    "Los vídeos de la página ya no son los del intento anterior. Vuelve a introducir la URL para guardarlos de nuevo."
+  ],
+  "動画を最後まで受け取れませんでした。時間をおいて再試行してください。": [
+    "The video did not arrive completely. Wait a while and retry.",
+    "未能完整接收视频。请稍后重试。",
+    "El vídeo no llegó completo. Espera un poco y reinténtalo."
   ]
 }

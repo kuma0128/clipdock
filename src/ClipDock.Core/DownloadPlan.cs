@@ -41,6 +41,7 @@ public static class DownloadPlan
             "--paths", Path.GetFullPath(output), "--paths", "temp:" + WorkDirectory(output, jobId), "--output", $"{FileName(jobId, WorkDirectory(output, jobId))}.%(ext)s",
             "--progress-template", "download:CLIPDOCK_PROGRESS %(progress)j",
             "--print", "before_dl:CLIPDOCK_ENTRY %(.{playlist_index,n_entries,playlist_title})j",
+            "--print", "before_dl:CLIPDOCK_SOURCE %(.{playlist_index,id,extractor_key,timestamp,filesize,format_id,url})j", "--print", "before_dl:CLIPDOCK_ADDRESSES %(requested_formats.:.url)j",
             "--print", "before_dl:CLIPDOCK_TITLE %(title)j", "--print", "before_dl:CLIPDOCK_PARTS %(requested_formats.:.format_id)j",
             "--print", "after_move:CLIPDOCK_FILE %(filepath)j"];
         foreach (var arg in args) start.ArgumentList.Add(arg);

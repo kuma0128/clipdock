@@ -475,52 +475,109 @@ Check("MP3 extracts best available audio without a video height cap or video rec
     Assert(!DownloadPlan.IsOutputFile(Path.Combine(videos, "audio.mp3"), videos, "mp4"));
     Assert(!DownloadPlan.IsOutputFile(Path.Combine(videos, "..", "audio.mp3"), videos, "mp3"));
 });
-Check("a retry builds only on files known to be whole or a true beginning, and deletes the rest", () =>
+// The work folder's rules, each against files an interrupted save can leave. "J" stands for the job's number in the names.
+void WithWorkFolder(Action<WorkFolderTrial> test)
 {
-    var output = Path.Combine(Path.GetTempPath(), "clipdock-resume-" + Guid.NewGuid().ToString("N"));
-    var job = new string('a', 32);
-    var work = DownloadPlan.WorkDirectory(output, job);
-    WorkFolder Open(bool fromScratch = false) => WorkFolder.OpenAsync(work, fromScratch).GetAwaiter().GetResult();
-    void Put(string name, int length) => File.WriteAllBytes(Path.Combine(work, name), new byte[length]);
-    string Left() => string.Join(" ", Directory.GetFileSystemEntries(work).Select(path => $"{Path.GetFileName(path)}:{(File.Exists(path) ? new FileInfo(path).Length : -1)}").Where(n => !n.StartsWith("clipdock.json")).Order(StringComparer.Ordinal));
-    static DownloadProgress Says(string file, long total, bool pieces = false, bool finished = false) => new(0, 0, null, finished, Path.Combine("temp", file), total, pieces);
-    try
+    var trial = new WorkFolderTrial();
+    try { test(trial); }
+    finally { trial.Dispose(); }
+}
+Check("a retry builds only on files known to be whole or a true beginning, and deletes the rest", () => WithWorkFolder(trial =>
+{
+    // Left by a version that took no notes: nothing can be told about what is in the work folder.
+    trial.Put("Old [x]-J.mp4.part", 10); trial.Put("Old [x]-J.mp3", 5); Directory.CreateDirectory(Path.Combine(trial.Work, "folder"));
+    var first = trial.Open();
+    Assert(trial.Left() == "");
+    Assert(trial.Says(first, "V [x]-J.f137.mp4", 100) && trial.Says(first, "V [x]-J.f140.m4a", 50) && trial.Says(first, "Done [y]-J-2.mp4", 30) && trial.Says(first, "Unknown [z]-J-3.mp4", 0));
+    // A file in pieces stays one, although its last word gives a size.
+    Assert(trial.Says(first, "Pieces [p]-J-4.mp4", 0, pieces: true) && trial.Says(first, "Pieces [p]-J-4.mp4", 70, finished: true));
+    foreach (var (name, length) in new[] { ("V [x]-J.f137.mp4.part", 40), ("V [x]-J.f140.m4a", 50), ("Done [y]-J-2.mp4.part", 30), ("Unknown [z]-J-3.mp4.part", 9), ("Pieces [p]-J-4.mp4", 70),
+        ("Pieces [p]-J-4.mp4.part", 20), ("Pieces [p]-J-4.mp4.ytdl", 3), ("Pieces [p]-J-4.mp4.part-Frag7", 4), ("V [x]-J.mp4", 12), ("V [x]-J.temp.mp4", 8), ("V [x]-J.mp3", 6) }) trial.Put(name, length);
+    // The finished track, the beginning of the other one, and the file that only lacked its name. Twice, as the notes stay.
+    for (var i = 0; i < 2; i++)
     {
-        DownloadPlan.PrepareWorkDirectory(output, job);
-        // Left by a version that took no notes: nothing can be told about it.
-        Put("Old.mp4.part", 10); Put("Old.mp3", 5); Directory.CreateDirectory(Path.Combine(work, "folder"));
-        var first = Open();
-        Assert(Left() == "" && !first.Continues);
-
-        Assert(first.Accepts(Says("V.f137.mp4", 100)) && first.Accepts(Says("A.f140.m4a", 50)) && first.Accepts(Says("Done.mp4", 30)) && first.Accepts(Says("Unknown.mp4", 0)));
-        // A file in pieces stays one, although its last word gives a size.
-        Assert(first.Accepts(Says("Pieces.mp4", 0, pieces: true)) && first.Accepts(Says("Pieces.mp4", 70, finished: true)));
-        Put("V.f137.mp4.part", 40); Put("A.f140.m4a", 50); Put("Done.mp4.part", 30); Put("Unknown.mp4.part", 9);
-        Put("Pieces.mp4", 70); Put("Pieces.mp4.part", 20); Put("Pieces.mp4.ytdl", 3); Put("Pieces.mp4.part-Frag7", 4); Put("Pieces.mp4.part-Frag8.part", 2);
-        Put("V.mp4", 12); Put("V.temp.mp4", 8); Put("A.mp3", 6);
-        var second = Open();
-        // The finished track, the beginning of the other one, and the file that only lacked its name.
-        Assert(Left() == "A.f140.m4a:50 Done.mp4:30 V.f137.mp4.part:40" && second.Continues, Left());
-        Assert(second.Accepts(Says("A.f140.m4a", 50, finished: true)) && second.Accepts(Says("V.f137.mp4", 100)) && second.Mismatch is null);
-
-        // The site has another file under that name now: what was made of it goes, and nothing else does.
-        var third = Open();
-        Assert(third.Continues && !third.Accepts(Says("V.f137.mp4", 101)) && third.Mismatch == "V.f137.mp4");
-        foreach (var name in new[] { "V.mp4", "V.mp3", "V2.mp4", "Other.mp4" }) File.WriteAllText(Path.Combine(output, name), name);
-        third.DeleteMismatchAsync(output).GetAwaiter().GetResult();
-        Assert(Directory.GetFiles(output).Select(Path.GetFileName).Order().SequenceEqual(["Other.mp4", "V2.mp4"]));
-        Assert(!Open(fromScratch: true).Continues && Left() == "");
-
-        // A beginning longer than the file, a changed finished file, and unreadable notes are worth nothing.
-        Assert(Open().Accepts(Says("B.mp4", 10)) && Open().Accepts(Says("C.mp4", 10)));
-        Put("B.mp4.part", 11); Put("C.mp4", 9);
-        Assert(!Open().Continues && Left() == "", Left());
-        Assert(Open().Accepts(Says("D.mp4", 10)));
-        Put("D.mp4.part", 5); File.WriteAllText(Path.Combine(work, "clipdock.json"), "{half");
-        Assert(!Open().Continues && Left() == "");
+        var again = trial.Open();
+        Assert(trial.Left() == "Done [y]-J-2.mp4:30 V [x]-J.f137.mp4.part:40 V [x]-J.f140.m4a:50", trial.Left());
+        Assert(trial.Says(again, "V [x]-J.f140.m4a", 50, finished: true) && trial.Says(again, "V [x]-J.f137.mp4", 100) && again.Mismatch is null);
     }
-    finally { if (Directory.Exists(output)) Directory.Delete(output, true); }
-});
+    trial.Open(fromScratch: true);
+    Assert(trial.Left() == "");
+    // A beginning longer than the file, a changed finished file, old notes and unreadable ones are worth nothing.
+    Assert(trial.Says(trial.Open(), "B [b]-J.mp4", 10)); trial.Put("B [b]-J.mp4.part", 11); trial.Open(); Assert(trial.Left() == "");
+    Assert(trial.Says(trial.Open(), "C [c]-J.mp4", 10)); trial.Put("C [c]-J.mp4", 9); trial.Open(); Assert(trial.Left() == "");
+    var notes = Path.Combine(trial.Work, "clipdock.json");
+    foreach (var damaged in new[] { System.Text.RegularExpressions.Regex.Replace(File.ReadAllText(notes), "\"Begun\":\"[^\"]*\"", "\"Begun\":\"2020-01-01T00:00:00+00:00\""), "{half", "null", "{\"Sizes\":null}" })
+    {
+        Assert(trial.Says(trial.Open(), "D [d]-J.mp4", 10)); trial.Put("D [d]-J.mp4.part", 5);
+        if (damaged.Contains("2020")) File.WriteAllText(notes, System.Text.RegularExpressions.Regex.Replace(File.ReadAllText(notes), "\"Begun\":\"[^\"]*\"", "\"Begun\":\"2020-01-01T00:00:00+00:00\"")); else File.WriteAllText(notes, damaged);
+        trial.Open();
+        Assert(trial.Left() == "", damaged);
+    }
+}));
+Check("an attempt in which a file changes or ends early is refused", () => WithWorkFolder(trial =>
+{
+    // After a reconnection, at the end, and for a beginning from before; a compressed answer may turn out larger.
+    var work = trial.Open();
+    Assert(trial.Says(work, "A [a]-J.mp4", 100) && trial.Says(work, "A [a]-J.mp4", 100) && trial.Says(work, "A [a]-J.mp4", 140, finished: true) && work.Mismatch is null);
+    foreach (var (size, finished) in new[] { (60L, false), (0L, false), (101L, false), (99L, true) })
+    {
+        work = trial.Open(fromScratch: true);
+        Assert(trial.Says(work, "B [b]-J.webm", 100) && !trial.Says(work, "B [b]-J.webm", size, finished: finished) && work.Mismatch!.StartsWith("B [b]"), $"{size} {finished}");
+    }
+    work = trial.Open(fromScratch: true);
+    Assert(trial.Says(work, "C [c]-J.mp4", 0) && trial.Says(work, "C [c]-J.mp4", 0) && trial.Says(work, "C [c]-J.mp4", 77, finished: true), "a site that tells no size cannot be checked");
+    work = trial.Open(fromScratch: true);
+    Assert(trial.Says(work, "D [d]-J.mp4", 100)); trial.Put("D [d]-J.mp4.part", 40);
+    work = trial.Open();
+    Assert(work.AcceptsSource(0, false, "22", ["https://cdn.example/key1/d.mp4"]) && work.ContinuationFailed && !trial.Says(work, "D [d]-J.mp4", 101) && !work.ContinuationFailed);
+}));
+Check("files kept for a video go when it comes from somewhere else, and a reordered page is noticed", () => WithWorkFolder(trial =>
+{
+    WorkFolder Kept(bool byPlace)
+    {
+        var work = trial.Open(fromScratch: true);
+        Assert(work.AcceptsSource(1, byPlace, "22", ["https://a.cdn.example/key1/one.mp4?sig=1"]) && trial.Says(work, "One [1]-J-1.mp4", 100));
+        trial.Put("One [1]-J-1.mp4.part", 40);
+        return trial.Open();
+    }
+    // Another server, signature or folder is still the same file, unless the place on the page is all that names the video.
+    Assert(Kept(false).AcceptsSource(1, false, "22", ["https://b.cdn.example/key2/one.mp4?sig=2"]));
+    Assert(!Kept(true).AcceptsSource(1, true, "22", ["https://b.cdn.example/key2/one.mp4"]));
+    Assert(!Kept(false).AcceptsSource(1, false, "22", ["https://a.cdn.example/key1/two.mp4"]));
+    Assert(!Kept(false).AcceptsSource(1, false, "18", ["https://a.cdn.example/key1/one.mp4"]), "another format under the same name");
+    Assert(Kept(false).AcceptsSource(2, false, "22", ["https://a.cdn.example/key1/two.mp4"]), "nothing is kept for the second video");
+
+    var saved = trial.Open(fromScratch: true);
+    Assert(saved.AcceptsSource(1, true, "0", ["https://example.com/1.mp4"]));
+    trial.PutResult("One [1]-J-1.mp4"); saved.NoteResult(Path.Combine(trial.Output, trial.Name("One [1]-J-1.mp4")));
+    Assert(trial.Open().AcceptsSource(1, true, "0", ["https://example.com/1.mp4"]));
+    var moved = trial.Open();
+    Assert(!moved.AcceptsSource(1, true, "0", ["https://example.com/2.mp4"]) && moved.PageChanged && moved.Mismatch is null);
+    moved.CleanUpAsync().GetAwaiter().GetResult();
+    Assert(trial.Results() == "One [1]-J-1.mp4", "a saved video is never deleted for that");
+}));
+Check("only this job's unfinished results are deleted from the destination, whatever other files are called", () => WithWorkFolder(trial =>
+{
+    string[] own = ["Vol.mp4", "Vol.txt", "Vol.first look [x]-99999999.mp4", "Vol.first look [x].mp4", "J.mp4", "Note about -J.txt", "x]-J", "Vol.first look [x]-Jb.mp4"];
+    foreach (var name in own) trial.PutResult(name);
+    void Intact(string and = "") => Assert(trial.Results() == string.Join(" | ", own.Append(and).Where(n => n.Length > 0).Order(StringComparer.Ordinal)), trial.Results());
+    // Without notes nobody can tell whose work it was.
+    trial.PutResult("Old [x]-J.mp4"); trial.Open(); Intact("Old [x]-J.mp4"); File.Delete(Path.Combine(trial.Output, trial.Name("Old [x]-J.mp4")));
+
+    // Stopped while the result was copied into the destination or tagged there.
+    trial.PutResult("Vol.first look [x]-J.mp4"); trial.PutResult("Two [y]-J-2.temp.mp3"); trial.Open(); Intact();
+    // Reported as finished: it stays, also when a later attempt stops.
+    var work = trial.Open();
+    trial.PutResult("Vol.first look [x]-J-1.mp4"); work.NoteResult(Path.Combine(trial.Output, trial.Name("Vol.first look [x]-J-1.mp4")));
+    work.CleanUpAsync().GetAwaiter().GetResult(); trial.Open(); Intact("Vol.first look [x]-J-1.mp4");
+
+    // A file that did not add up takes its own result along, and only that.
+    work = trial.Open();
+    Assert(trial.Says(work, "Vol.first look [x]-J-2.mp4", 100) && !trial.Says(work, "Vol.first look [x]-J-2.mp4", 50, finished: true));
+    trial.PutResult("Vol.first look [x]-J-2.mp4"); work.NoteResult(Path.Combine(trial.Output, trial.Name("Vol.first look [x]-J-2.mp4")));
+    work.CleanUpAsync().GetAwaiter().GetResult();
+    Intact("Vol.first look [x]-J-1.mp4");
+}));
 Check("output verification tolerates missing or malformed paths", () =>
 {
     Assert(!DownloadPlan.IsOutputFile(null, videos) && !DownloadPlan.IsOutputFile("", videos));

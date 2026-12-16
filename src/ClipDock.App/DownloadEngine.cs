@@ -35,6 +35,9 @@ public static partial class DownloadEngine
     [GeneratedRegex(@"^\[download\] Got error: (.*?)\.? ?Giving up after \d+ retries")]
     private static partial Regex GaveUpPattern();
 
+    // What a site or the engine says when the rest of a file is asked for and cannot be had that way.
+    private static readonly string[] ContinuationErrors = ["HTTP Error", "decompress", "Error -3"];
+
     public static async Task RunAsync(DownloadItem item, string tools, Action<Action> dispatch, CancellationToken ct,
         Func<DownloadRequest, CancellationToken, Task<SessionCookieFile?>>? sessionProvider = null)
     {
@@ -47,7 +50,6 @@ public static partial class DownloadEngine
         var (pictures, problems) = (0, 0);
         var interruption = "";
         var progressTracker = new DownloadProgressTracker();
-        var workDirectory = DownloadPlan.WorkDirectory(item.OutputDirectory, item.Id);
         // The videos of a page are saved one by one: say how many are there already, as a retry only fetches the others.
         string Partly() => results.Count == 0 || progressTracker.Entries == 1 ? "" :
             "\n" + ClipDock.Core.Localization.Format($"{progressTracker.Entries} 本のうち {results.Count} 本は保存しました。再試行すると残りを保存します。");
@@ -67,12 +69,17 @@ public static partial class DownloadEngine
             var exitCode = 0;
             for (var fromScratch = false; ; fromScratch = true)
             {
-                var work = await WorkFolder.OpenAsync(workDirectory, fromScratch);
+                var work = await WorkFolder.OpenAsync(item.OutputDirectory, item.Id, fromScratch);
                 exitCode = await RunEngineAsync(work);
-                await work.DeleteMismatchAsync(item.OutputDirectory);
+                await work.CleanUpAsync();
                 ct.ThrowIfCancellationRequested();
-                // The site sends another file than the one begun earlier, or will not continue it: once more from the start.
-                if (fromScratch || !work.Continues || work.Mismatch is null && (exitCode == 0 || !errors.Any(error => error.Contains("HTTP Error 416", StringComparison.Ordinal)))) break;
+                if (work.PageChanged) throw new IOException(ClipDock.Core.Localization.Text("ページの動画の並びが、前回の保存から変わっています。URLを入力し直して、新しく保存してください。"));
+                // The site sends another file than the one begun earlier, or not all of it, or will not continue it: once more from
+                // the start. An error before the site told what it has, such as a lost connection, keeps what is there.
+                var refused = exitCode != 0 && work.ContinuationFailed && errors.Any(error => ContinuationErrors.Any(reason => error.Contains(reason, StringComparison.OrdinalIgnoreCase)));
+                if (work.Mismatch is null && !refused) break;
+                if (fromScratch && work.Mismatch is not null) throw new IOException(ClipDock.Core.Localization.Text("動画を最後まで受け取れませんでした。時間をおいて再試行してください。"));
+                if (fromScratch) break;
                 errors.Clear(); results.Clear(); (titled, pictures, problems, interruption) = (false, 0, 0, "");
                 progressTracker = new DownloadProgressTracker();
             }
@@ -112,6 +119,8 @@ public static partial class DownloadEngine
             foreach (var variable in new[] { "TEMP", "TMP", "TMPDIR" }) process.StartInfo.Environment[variable] = engineTemp;
             process.Start();
             EngineJob.Add(process);
+            work.NoteEngine(process);
+            var source = default(JsonElement);
             void Stop() { try { if (!process.HasExited) process.Kill(true); } catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or AggregateException) { } }
             // Nothing is ever typed into the engine: an immediate EOF makes any prompt fail fast instead of hanging the queue.
             try { process.StandardInput.Close(); } catch (IOException) { }
@@ -134,7 +143,7 @@ public static partial class DownloadEngine
                     var position = progressTracker.Entries > 1 ? $"{progressTracker.Entry}/{progressTracker.Entries}  ·  " : "";
                     if (progress is not null)
                     {
-                        if (work.Mismatch is not null) return true;
+                        if (work.Mismatch is not null || work.PageChanged) return true;
                         if (!work.Accepts(progress)) { Stop(); return true; }
                         progress = progressTracker.Apply(progress);
                         dispatch(() =>
@@ -147,6 +156,17 @@ public static partial class DownloadEngine
                         });
                     }
                     else if (line.StartsWith("CLIPDOCK_ENTRY ", StringComparison.Ordinal)) { interruption = ""; progressTracker.StartEntry(line[15..]); }
+                    else if (line.StartsWith("CLIPDOCK_SOURCE ", StringComparison.Ordinal)) source = JsonSerializer.Deserialize<JsonElement>(line[16..]);
+                    else if (line.StartsWith("CLIPDOCK_ADDRESSES ", StringComparison.Ordinal))
+                    {
+                        string Told(string key) => source.ValueKind == JsonValueKind.Object && source.TryGetProperty(key, out var value) ? value.ToString() : "";
+                        var tracks = JsonSerializer.Deserialize<string?[]>(line[19..]) ?? [];
+                        var place = int.TryParse(Told("playlist_index"), out var index) ? index : 0;
+                        // "page-2" is the second video on a page that gives its videos no id.
+                        var byPlaceOnly = Told("extractor_key") == "Generic" || Told("id").EndsWith("-" + place, StringComparison.Ordinal);
+                        // The time is the file's last change for an address that leads straight to a file.
+                        if (!work.AcceptsSource(place, byPlaceOnly, Told("format_id") + " " + Told("timestamp") + " " + Told("filesize"), tracks.Length > 0 ? [.. tracks.Select(address => address ?? "")] : [Told("url")])) Stop();
+                    }
                     else if (line.StartsWith("CLIPDOCK_PARTS ", StringComparison.Ordinal)) progressTracker.SetParts(line[15..]);
                     else if (line.StartsWith("CLIPDOCK_TITLE ", StringComparison.Ordinal))
                     {
@@ -160,7 +180,7 @@ public static partial class DownloadEngine
                     }
                     else if (line.StartsWith("CLIPDOCK_FILE ", StringComparison.Ordinal))
                     {
-                        try { if (JsonSerializer.Deserialize<string>(line[14..]) is { } path && !results.Contains(path)) results.Add(path); } catch (JsonException) { }
+                        try { if (JsonSerializer.Deserialize<string>(line[14..]) is { } path && !results.Contains(path)) { results.Add(path); if (work.Mismatch is null) work.NoteResult(path); } } catch (JsonException) { }
                     }
                     // Without a word the bar would just stand still.
                     else if (RetryPattern().Match(line) is { Success: true } retry)
