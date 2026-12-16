@@ -28,7 +28,7 @@ public static class DownloadPlan
             "--encoding", "utf-8", "--windows-filenames", "--trim-filenames", "160", "--no-overwrites",
             "--socket-timeout", "30", "--retries", "3", "--fragment-retries", "3", "--abort-on-unavailable-fragments",
             "--ffmpeg-location", tools, "--js-runtimes", "deno:" + Path.Combine(tools, AppPaths.Executable("deno")),
-            "--paths", Path.GetFullPath(output), "--paths", "temp:" + WorkDirectory(output, jobId), "--output", $"%(title).100B [%(id).50B]-{jobId[..8]}.%(ext)s",
+            "--paths", Path.GetFullPath(output), "--paths", "temp:" + WorkDirectory(output, jobId), "--output", $"{FileName(jobId)}.%(ext)s",
             "--progress-template", "download:CLIPDOCK_PROGRESS %(progress)j",
             "--print", "before_dl:CLIPDOCK_ENTRY %(.{playlist_index,n_entries,playlist_title})j",
             "--print", "before_dl:CLIPDOCK_TITLE %(title)j", "--print", "before_dl:CLIPDOCK_PARTS %(requested_formats.:.format_id)j",
@@ -52,6 +52,11 @@ public static class DownloadPlan
         start.ArgumentList.Add(request.Url);
         return start;
     }
+
+    // Title, the site's id and the job, with the position for one of several videos: sites tell those apart only at the end of
+    // the title and id, which the limits cut off, and videos of the same name are skipped as already saved. The limits add up
+    // to less than --trim-filenames, so the end that keeps names apart is never cut.
+    private static string FileName(string jobId) => $"%(title).90B [%(id).50B]-{jobId[..8]}%(playlist_index&-{{}}|)s";
 
     public static string WorkDirectory(string output, string jobId)
     {

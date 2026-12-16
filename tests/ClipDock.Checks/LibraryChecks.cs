@@ -143,7 +143,47 @@ internal static class LibraryChecks
             await SaveAsync(("https://example.com/f", "completed"));
             library.MarkSeen();
             Assert(library.TakeNotice() is null, "what was seen in the list is not told again");
+
+            // A failure retried before anything was told counts once, with its last result.
+            await SaveAsync(("https://example.com/g", "failed"));
+            var retried = library.Jobs[0];
+            Assert(library.Retry(retried, true, out _));
+            results[retried] = "completed";
+            await SaveAsync();
+            Assert(library.TakeNotice() == ("保存が完了しました", "/g"));
         }));
+
+        check("saves that end at the same moment are told about once", () => UiThread.Run(async () =>
+        {
+            for (var round = 0; round < 200; round++)
+            {
+                var library = new DownloadLibrary();
+                var notices = new List<string>();
+                library.Settled += _ => { if (library.TakeNotice() is { } notice) notices.Add(notice.Message); };
+                library.Add(Request("https://example.com/a"), output); library.Add(Request("https://example.com/b"), output);
+                var release = Signal();
+                library.Start(async (item, _) => { await release.Task; item.State = "completed"; });
+                release.SetResult();
+                while (library.ActiveOperations > 0) await Task.Delay(1);
+                Assert(notices.SequenceEqual(["保存 2 件  ·  失敗 0 件"]), string.Join(" | ", notices));
+            }
+        }));
+
+        check("the progress of saves started together never falls when one of them ends", () =>
+        {
+            var library = new DownloadLibrary();
+            var first = library.Add(Request("https://example.com/a"), output)!;
+            var second = library.Add(Request("https://example.com/b"), output)!;
+            first.State = second.State = "downloading";
+            first.Percent = 96; second.Percent = 10;
+            Assert(library.OverallProgress == 0.53);
+            first.State = "completed";
+            Assert(library.OverallProgress == 0.55);
+            second.State = "failed";
+            Assert(library.OverallProgress is null);
+            library.Retry(second, true, out _);
+            Assert(library.OverallProgress == 0, "a new round starts from the beginning");
+        });
 
         check("items waiting for the engine say so until they are handed to the queue", () => UiThread.Run(async () =>
         {

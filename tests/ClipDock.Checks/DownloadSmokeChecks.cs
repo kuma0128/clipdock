@@ -52,6 +52,10 @@ internal static class DownloadSmokeChecks
             if (several.State != "completed" || several.FileCount != 3 || several.Title != "Three clips" || !File.Exists(several.FilePath))
                 throw new Exception($"Several videos of one page: {several.State}, {several.FileCount} files, {several.Title}: {several.Detail}");
             if (partly.State != "failed" || !partly.Detail.Contains("3 本のうち 2 本")) throw new Exception($"A missing video among several: {partly.State}: {partly.Detail}");
+            var longNames = Job("/long/a-post-whose-address-is-longer-than-a-file-name-may-keep-of-it.html");
+            await Enqueue(longNames).Completion.WaitAsync(TimeSpan.FromSeconds(60));
+            var kept = Directory.EnumerateFiles(output, $"*{longNames.Id[..8]}*").Count();
+            if (longNames.State != "completed" || longNames.FileCount != 3 || kept != 3) throw new Exception($"Long names: {longNames.State}, {longNames.FileCount} reported, {kept} kept: {longNames.Detail}");
             // A retry keeps what is there and reports it again with the rest.
             several.State = "queued"; several.FileCount = 1;
             await Enqueue(several).Completion.WaitAsync(TimeSpan.FromSeconds(60));

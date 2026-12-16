@@ -3,6 +3,7 @@ using System.Text.Json;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Input;
+using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
@@ -35,6 +36,8 @@ public partial class MainWindow : Window
     private bool startAtLogin = true;
     // The browser tab is a Windows feature; its setting is carried through unchanged.
     private bool browserOverlayEnabled = true;
+    // The URL field's text the message under it is about.
+    private string? messageText;
     private bool trayNoticeShown;
     private bool exitRequested;
     private bool changingLoginItem;
@@ -92,7 +95,9 @@ public partial class MainWindow : Window
         Mp3Option.IsCheckedChanged += (_, _) => { UpdateFormat(); SaveState(); };
         UseLoginBox.IsCheckedChanged += (_, _) => SaveState();
         StartAtLoginBox.IsCheckedChanged += StartAtLogin_Changed;
-        UrlInput.TextChanged += (_, _) => ShowUrlMessage(null);
+        // Avalonia tells about a change later: the text a message was just shown for is not an edit.
+        UrlInput.TextChanged += (_, _) => { if (UrlInput.Text != messageText) ShowUrlMessage(null); };
+        UrlInput.PastingFromClipboard += UrlInput_Pasting;
         // Esc closes the settings before any control sees it.
         AddHandler(KeyDownEvent, Window_KeyDown, RoutingStrategies.Tunnel);
         // Not tied to Opened: at login the window stays closed, and the engine is still checked at launch.
@@ -250,6 +255,7 @@ public partial class MainWindow : Window
     // Problems with the URL show under it until the URL is edited; a note (error: false) is shown in gray.
     private void ShowUrlMessage(string? message, bool error = true)
     {
+        messageText = message is null ? null : UrlInput.Text;
         UrlMessage.Text = message ?? "";
         UrlMessage.Classes.Set("note", !error);
         UrlMessage.IsVisible = message is not null;
@@ -383,6 +389,18 @@ public partial class MainWindow : Window
         UrlInput.Text = refused;
         ShowUrlMessage(problem);
         SaveState(); RefreshSummary(); StartQueue();
+    }
+
+    // The field has one line, which would keep only the first URL of a pasted list.
+    private async void UrlInput_Pasting(object? sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        try
+        {
+            if (Clipboard is { } clipboard && await clipboard.TryGetTextAsync() is { Length: > 0 } text)
+                UrlInput.SelectedText = text.Contains('\n') ? string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)) : text;
+        }
+        catch (Exception) { /* Another app holds the clipboard: nothing is pasted, as in any text field. */ }
     }
 
     private static DownloadItem? ItemOf(object? sender) => (sender as Control)?.DataContext as DownloadItem;
@@ -657,9 +675,27 @@ public partial class MainWindow : Window
             ShowFromMenuBar();
             await Task.Delay(TimeSpan.FromSeconds(1));
             result["reopensFromMenuBar"] = IsVisible;
+            // The reason a URL was refused stays although completing the URL changed the field's text.
+            UrlInput.Text = "www.youtube.com/";
+            AddUrl();
+            await Task.Delay(500);
+            result["refusalStays"] = UrlMessage.IsVisible && UrlInput.Text == "https://www.youtube.com/" && library.Jobs.Count == 0;
+            UrlInput.Text = "";
+            await Task.Delay(500);
+            result["refusalClears"] = !UrlMessage.IsVisible;
+            // Only where nobody's clipboard is replaced.
+            if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true" && Clipboard is { } clipboard)
+            {
+                await clipboard.SetTextAsync("https://example.com/1\nhttps://example.com/2\n");
+                UrlInput.Paste();
+                await Task.Delay(1000);
+                result["pastesEveryLine"] = UrlInput.Text == "https://example.com/1 https://example.com/2";
+                UrlInput.Text = "";
+            }
             result["passed"] = page.Success && (string?)result["scriptUrl"] == "https://example.com/" && result["localizedControls"] is true &&
                 (bool)result["startedHidden"]! == App.StartHidden && result["menuBarIcon"] is true &&
-                result["hidesToMenuBar"] is true && result["reopensFromMenuBar"] is true;
+                result["hidesToMenuBar"] is true && result["reopensFromMenuBar"] is true &&
+                result["refusalStays"] is true && result["refusalClears"] is true && result.GetValueOrDefault("pastesEveryLine", true) is true;
         }
         catch (Exception ex) { result["error"] = ex.ToString(); }
         SaveState();

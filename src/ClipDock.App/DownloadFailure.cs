@@ -15,7 +15,7 @@ public static partial class DownloadFailure
         ("保存先の空き容量が足りません。空きを増やすか、「保存先を変更」で別の場所を選んでから保存し直してください。",
             ["No space left on device", "[Errno 28]", "[WinError 112]"]),
         ("DRM（コピー防止）で保護された動画のため、保存できません。", [" DRM"]),
-        ("お住まいの地域からは視聴できない動画です。", ["in your country", "from your location", "geo restriction", "geo-restrict"]),
+        ("お住まいの地域からは視聴できない動画です。", ["in your country", "in your region", "in your location", "from your location", "geo restriction", "geo-restrict"]),
         ("まだ始まっていない配信・プレミア公開です。始まってから再試行してください。", ["live event will begin", "Premieres in", "Premiere will begin"]),
         ("ログインが必要な動画です。「ログイン」からサイトにサインインし、「この保存にログイン情報を使う」をONにして再試行してください。",
             ["Sign in to", "Sign in if", "--cookies", "login required", "need to log in", "Private video", "members-only", "registered users", "requires authentication", "HTTP Error 401"]),
@@ -31,18 +31,26 @@ public static partial class DownloadFailure
     ];
 
     // Advice for the engine's command line, and the second copy of a network error.
-    [GeneratedRegex(@"(;? ?please report this issue on .*| ?Use --cookies-from-browser or --cookies .*| \(caused by .*\))$", RegexOptions.IgnoreCase | RegexOptions.Multiline)]
+    [GeneratedRegex(@"(;? ?please report this issue on .*|( If it is not, then)? ?\buse --[a-z].*| \(caused by .*\))$", RegexOptions.IgnoreCase | RegexOptions.Multiline)]
     private static partial Regex EngineAdvice();
 
     public static string Describe(string? url, string? detail)
     {
-        var message = WithoutHints(detail ?? "");
+        var message = WithoutHints(detail ?? "", out var known);
         var lines = message.Split('\n');
         var errors = lines.Where(line => line.StartsWith("ERROR:", StringComparison.Ordinal)).ToArray();
         // Warnings on the way to an error are not what went wrong.
         if (errors.Length > 0) message = string.Join('\n', lines.Where(line => !line.StartsWith("WARNING:", StringComparison.Ordinal)));
-        var hint = Hint(url, errors.Length > 0 ? string.Join('\n', errors) : message);
-        return hint is null ? message : Localization.Text(hint) + "\n" + EngineAdvice().Replace(message, "");
+        // A message from the history has lost the engine's advice, perhaps the only words that told the cause.
+        var hint = Hint(url, errors.Length > 0 ? string.Join('\n', errors) : message) ?? known;
+        return hint is null ? message : Localization.Text(hint) + "\n" + WithoutAdvice(message);
+    }
+
+    // One piece of advice can end where another begins.
+    private static string WithoutAdvice(string message)
+    {
+        while (EngineAdvice().Replace(message, "") is var shorter && shorter != message) message = shorter;
+        return message;
     }
 
     private static string? Hint(string? url, string error)
@@ -56,11 +64,16 @@ public static partial class DownloadFailure
         (ClipDock.Core.SiteSessionScope.IsDomain(page.Host, "x.com") || ClipDock.Core.SiteSessionScope.IsDomain(page.Host, "twitter.com"));
 
     // History keeps the described message, possibly in another display language or from an older version.
-    private static string WithoutHints(string detail)
+    private static string WithoutHints(string detail, out string? known)
     {
+        known = null;
         var hints = Causes.Select(cause => cause.Hint).Append(TwitterHint)
-            .SelectMany(hint => Localization.Languages.Select(language => Localization.Text(hint, language) + "\n")).ToArray();
-        while (hints.FirstOrDefault(hint => detail.StartsWith(hint, StringComparison.Ordinal)) is { } hint) detail = detail[hint.Length..];
+            .SelectMany(hint => Localization.Languages.Select(language => (Hint: hint, Text: Localization.Text(hint, language) + "\n"))).ToArray();
+        while (hints.FirstOrDefault(hint => detail.StartsWith(hint.Text, StringComparison.Ordinal)) is { Hint: { } hint, Text: { } text })
+        {
+            known = hint;
+            detail = detail[text.Length..];
+        }
         while (detail.StartsWith("Xの動画情報を取得できませんでした。", StringComparison.Ordinal) && detail.IndexOf('\n') is var newline && newline >= 0)
             detail = detail[(newline + 1)..];
         return detail;

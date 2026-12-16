@@ -16,7 +16,9 @@ public sealed class DownloadLibrary
     private readonly DownloadScheduler scheduler = new();
     private readonly Dictionary<DownloadItem, DownloadOperation> operations = [];
     // Saved or failed since someone last saw the list.
-    private readonly List<DownloadItem> unseen = [];
+    private readonly HashSet<DownloadItem> unseen = [];
+    // Everything saved together since the list was last idle; finished ones still count towards the progress.
+    private readonly HashSet<DownloadItem> batch = [];
     // Items still unfinished at shutdown stay in the saved history even when it is full.
     private readonly HashSet<DownloadItem> closing = [];
 
@@ -45,6 +47,7 @@ public sealed class DownloadLibrary
         if (UnfinishedCount >= MaxUnfinished) throw new InvalidOperationException(Localization.Text("待機中の動画は100件までです。"));
         var item = new DownloadItem { Request = request, Title = request.Title.Length > 0 ? request.Title : new Uri(request.Url).Host, OutputDirectory = outputDirectory };
         Attach(item);
+        batch.Add(item);
         Jobs.Insert(0, item);
         return item;
     }
@@ -80,6 +83,7 @@ public sealed class DownloadLibrary
         if (IsDuplicate(item.Request)) { refusal = Localization.Text("この動画はすでにダウンロード一覧にあります。"); return false; }
         if (UnfinishedCount >= MaxUnfinished) { refusal = Localization.Text("待機中の動画は100件までです。"); return false; }
         Jobs.Move(Jobs.IndexOf(item), 0);
+        unseen.Remove(item);
         item.Request = item.Request with { UseLogin = useLogin };
         item.Percent = 0; item.State = "queued"; item.Detail = Localization.Text("再試行を待っています");
         return true;
@@ -145,6 +149,7 @@ public sealed class DownloadLibrary
         if (!item.CanRemove || IsScheduled(item) || !Jobs.Contains(item)) return false;
         try { DownloadPlan.CleanWorkDirectory(item.OutputDirectory, item.Id); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         Jobs.Remove(item);
+        batch.Remove(item);
         return true;
     }
 
@@ -185,7 +190,8 @@ public sealed class DownloadLibrary
     // For a window that is out of sight: what came of the saves, told once when nothing is left to wait for.
     public (string Title, string Message)? TakeNotice()
     {
-        if (Stopping || HasUnfinished) return null;
+        // Saves ending at the same moment settle one after the other; the last one tells about all.
+        if (Stopping || HasUnfinished || ActiveOperations > 0) return null;
         var ended = unseen.Where(Jobs.Contains).ToList();
         unseen.Clear();
         if (ended.Count == 0) return null;
@@ -196,8 +202,8 @@ public sealed class DownloadLibrary
     // The list is in sight, so there is nothing to tell.
     public void MarkSeen() => unseen.Clear();
 
-    // How far the waiting and running saves are together, 0 to 1; null when there are none.
-    public double? OverallProgress => HasUnfinished ? Jobs.Where(j => j.CanCancel).Average(j => j.Percent) / 100 : null;
+    // How far the saves are together, 0 to 1; null when nothing is waiting or running.
+    public double? OverallProgress => HasUnfinished ? batch.Average(j => j.CanCancel ? j.Percent : 100) / 100 : null;
     public bool HasUnfinished => Jobs.Any(j => j.CanCancel);
     private int UnfinishedCount => Jobs.Count(j => j.CanCancel);
     private bool IsDuplicate(DownloadRequest request) => Jobs.Any(j => j.CanCancel &&
@@ -205,7 +211,12 @@ public sealed class DownloadLibrary
 
     private void Attach(DownloadItem item) => item.PropertyChanged += (_, args) =>
     {
-        if (args.PropertyName == nameof(DownloadItem.State)) StateChanged?.Invoke();
+        if (args.PropertyName == nameof(DownloadItem.State))
+        {
+            if (!HasUnfinished) batch.Clear();
+            else if (item.CanCancel) batch.Add(item);
+            StateChanged?.Invoke();
+        }
         if (args.PropertyName is nameof(DownloadItem.State) or nameof(DownloadItem.Percent)) ProgressChanged?.Invoke();
     };
 }

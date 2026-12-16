@@ -104,7 +104,7 @@ Check("translations retain all format arguments and every XAML resource has a va
             Assert(resources.Count == catalog.Count && resources.Values.All(v => v.Length > 0));
             var item = new DownloadItem { Request = new DownloadRequest { Format = "mp3" }, State = "converting", Title = "日本語の動画" };
             Assert(item.StateLabel.Contains("MP3") && item.Title == "日本語の動画" && item.State == "converting");
-            Assert(Localization.Format($"  ·  残り約 {TimeSpan.FromSeconds(90):hh\\:mm\\:ss}").Contains("00:01:30"));
+            Assert(Localization.Format($"  ·  残り約 {DownloadEngine.Clock(93690)}").Contains("26:01:30") && DownloadEngine.Clock(5) == "00:00:05");
             if (language != "ja") Assert(!item.StateLabel.Contains("仕上げ"));
         }
         Localization.Initialize("en");
@@ -289,7 +289,12 @@ Check("a failed save says what to do in the display language, above the engine's
         ("動画の情報を読み取れませんでした。", "ERROR: [Instagram] a: No video formats found!; please report this issue on  https://github.com/yt-dlp/yt-dlp/issues , filling out the appropriate issue template.", "ERROR: [Instagram] a: No video formats found!"),
         ("保存先の空き容量が足りません。", "ERROR: unable to write data: [Errno 28] No space left on device", "ERROR: unable to write data: [Errno 28] No space left on device"),
         ("DRM（コピー防止）で保護された", "ERROR: [a] b: This video is DRM protected", "ERROR: [a] b: This video is DRM protected"),
-        ("まだ始まっていない配信", "ERROR: [youtube] a: This live event will begin in 3 hours.", "ERROR: [youtube] a: This live event will begin in 3 hours.")
+        ("まだ始まっていない配信", "ERROR: [youtube] a: This live event will begin in 3 hours.", "ERROR: [youtube] a: This live event will begin in 3 hours."),
+        ("お住まいの地域からは", "ERROR: [a] b: This content is not available in your region", "ERROR: [a] b: This content is not available in your region"),
+        // The advice is the only thing that tells the cause here: what the history keeps no longer says it.
+        ("ログインが必要な動画です。", "ERROR: [a] b: Please sign in. Use --cookies, --cookies-from-browser, --username and --password or --netrc to provide account credentials", "ERROR: [a] b: Please sign in."),
+        ("ログインが必要な動画です。", "ERROR: [Instagram] a: Instagram sent an empty media response. Check if this post is accessible in your browser without being logged-in. If it is not, then use --cookies-from-browser or --cookies for the authentication.", "ERROR: [Instagram] a: Instagram sent an empty media response. Check if this post is accessible in your browser without being logged-in."),
+        ("動画の情報を読み取れませんでした。", "ERROR: [a] b: An extractor error has occurred. (caused by KeyError('data')); please report this issue on  https://github.com/yt-dlp/yt-dlp/issues , filling out the appropriate issue template.", "ERROR: [a] b: An extractor error has occurred.")
     };
     try
     {
@@ -398,6 +403,9 @@ Check("CLI uses discrete arguments and URL terminator, ignores external configs"
     Assert(start.ArgumentList[^2] == "--" && start.ArgumentList[^1] == url);
     Assert(start.ArgumentList.Contains("--ignore-config") && start.ArgumentList.Contains("--no-playlist"));
     Assert(start.ArgumentList[start.ArgumentList.IndexOf("--playlist-end") + 1] == "20");
+    // Longest possible name: 90 + " [" + 50 + "]-" + 8 + "-1000" characters, within what is never trimmed.
+    Assert(start.ArgumentList[start.ArgumentList.IndexOf("--output") + 1] == "%(title).90B [%(id).50B]-aaaaaaaa%(playlist_index&-{}|)s.%(ext)s");
+    Assert(90 + 2 + 50 + 2 + 8 + 5 <= int.Parse(start.ArgumentList[start.ArgumentList.IndexOf("--trim-filenames") + 1]));
     Assert(start.ArgumentList.Contains("bv*[height<=?1080]+ba/b[height<=?1080]"));
     Assert(start.ArgumentList.Contains("--recode-video") && start.ArgumentList.Contains("--abort-on-unavailable-fragments"));
     Assert(!start.ArgumentList.Contains("--cookies") && !start.ArgumentList.Contains("--cookies-from-browser"));

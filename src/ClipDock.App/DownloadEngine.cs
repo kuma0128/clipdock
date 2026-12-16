@@ -11,6 +11,13 @@ public static partial class DownloadEngine
     [GeneratedRegex(@"https?://[^\s""<>]+", RegexOptions.IgnoreCase)]
     private static partial Regex UrlPattern();
 
+    // Hours go on past a day: 26:00:00, not 02:00:00.
+    internal static string Clock(double seconds)
+    {
+        var time = TimeSpan.FromSeconds(Math.Clamp(seconds, 0, 3599999));
+        return $"{(int)time.TotalHours:00}:{time.Minutes:00}:{time.Seconds:00}";
+    }
+
     public static async Task RunAsync(DownloadItem item, string tools, Action<Action> dispatch, CancellationToken ct,
         Func<DownloadRequest, CancellationToken, Task<SessionCookieFile?>>? sessionProvider = null)
     {
@@ -19,6 +26,7 @@ public static partial class DownloadEngine
         Action? finish = null;
         SessionCookieFile? session = null;
         var titled = false;
+        var (pictures, problems) = (0, 0);
         var progressTracker = new DownloadProgressTracker();
         // The videos of a page are saved one by one: say how many are there already, as a retry only fetches the others.
         string Partly() => results.Count == 0 || progressTracker.Entries == 1 ? "" :
@@ -58,7 +66,7 @@ public static partial class DownloadEngine
                             item.State = progress.Finished ? "converting" : "downloading";
                             item.Detail = position + (progress.Finished ? ClipDock.Core.Localization.Text("結合・変換を処理中です。完了までお待ちください…") :
                                 $"{progress.Percent:0.0}%  ·  {progress.BytesPerSecond / 1024 / 1024:0.0} MB/s" +
-                                (progress.SecondsRemaining is > 0 ? ClipDock.Core.Localization.Format($"  ·  残り約 {TimeSpan.FromSeconds(Math.Min(progress.SecondsRemaining.Value, 8640000)):hh\\:mm\\:ss}") : ""));
+                                (progress.SecondsRemaining is > 0 ? ClipDock.Core.Localization.Format($"  ·  残り約 {Clock(progress.SecondsRemaining.Value)}") : ""));
                         });
                     }
                     else if (line.StartsWith("CLIPDOCK_ENTRY ", StringComparison.Ordinal)) progressTracker.StartEntry(line[15..]);
@@ -91,6 +99,8 @@ public static partial class DownloadEngine
                 {
                     // yt-dlp may route progress to stderr when --print is in use.
                     if (HandleLine(line) || string.IsNullOrWhiteSpace(line)) continue;
+                    if (line.StartsWith("ERROR:", StringComparison.Ordinal))
+                        if (line.Contains("No video formats found", StringComparison.OrdinalIgnoreCase)) pictures++; else problems++;
                     // Do not retain signed URL query strings in the diagnostic history.
                     var safe = UrlPattern().Replace(session?.Redact(line) ?? line, match => Uri.TryCreate(match.Value, UriKind.Absolute, out var u) ? u.GetLeftPart(UriPartial.Path) : "[URL]");
                     errors.Enqueue(DownloadRequest.CleanText(safe, 500));
@@ -103,7 +113,10 @@ public static partial class DownloadEngine
             await Task.WhenAll(stdout, stderr);
             ct.ThrowIfCancellationRequested();
             results.RemoveAll(path => !DownloadPlan.IsOutputFile(path, item.OutputDirectory, request.Format) || !File.Exists(path));
-            if (process.ExitCode != 0) throw new IOException(errors.Count > 0 ? string.Join("\n", errors) : ClipDock.Core.Localization.Text("動画を取得できませんでした。URLを確認して、再試行してください。"));
+            // The pictures of a post that holds pictures and videos are reported as videos without a format. With every video
+            // saved nothing is missing, and a retry could only end the same way.
+            var onlyPictures = results.Count > 0 && pictures > 0 && problems == 0;
+            if (process.ExitCode != 0 && !onlyPictures) throw new IOException(errors.Count > 0 ? string.Join("\n", errors) : ClipDock.Core.Localization.Text("動画を取得できませんでした。URLを確認して、再試行してください。"));
             if (results.Count == 0)
                 throw new IOException(ClipDock.Core.Localization.Text("このURLから保存できる動画が見つかりませんでした。動画そのもののページのURLを入力してください。"));
             finish = () => { item.FilePath = results[0]; item.FileCount = results.Count; item.Percent = 100; item.State = "completed"; item.Detail = Path.GetFileName(results[0]); };

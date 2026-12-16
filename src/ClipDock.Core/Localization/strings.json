@@ -704,10 +704,10 @@
     "无法保存历史记录：",
     "No se pudo guardar el historial: "
   ],
-  "  ·  残り約 {0:hh\\:mm\\:ss}": [
-    "  ·  About {0:hh\\:mm\\:ss} left",
-    "  ·  约剩余 {0:hh\\:mm\\:ss}",
-    "  ·  Quedan aprox. {0:hh\\:mm\\:ss}"
+  "  ·  残り約 {0}": [
+    "  ·  About {0} left",
+    "  ·  约剩余 {0}",
+    "  ·  Quedan aprox. {0}"
   ],
   "Windowsの起動時に開始": [
     "Start with Windows",

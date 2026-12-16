@@ -26,17 +26,20 @@ internal static class EngineChecks
             echo 'CLIPDOCK_PROGRESS {"downloaded_bytes":100,"total_bytes":100,"status":"finished","filename":"audio"}' >&2
             file="$out/Stand-in [id]-0000.mp4"; printf video > "$file"
             printf 'CLIPDOCK_FILE "%s"\n' "$file" ;;
-          */several|*/partly)
+          */several|*/partly|*/pictures)
+            failed=0
             for n in 1 2 3; do
               echo "CLIPDOCK_ENTRY {\"playlist_index\": $n, \"n_entries\": 3, \"playlist_title\": \"A post\"}"
               echo "CLIPDOCK_TITLE \"Clip $n\""
               echo 'CLIPDOCK_PARTS []'
               echo 'CLIPDOCK_PROGRESS {"downloaded_bytes":50,"total_bytes":100,"status":"downloading","filename":"clip"}'
+              case "$url$n" in */pictures2) echo 'ERROR: [Instagram] 2: No video formats found!; please report this issue on  https://github.com/yt-dlp/yt-dlp/issues' >&2; failed=1; continue ;; esac
               case "$url$n" in */partly3) echo 'ERROR: [generic] 3: Unable to download webpage: HTTP Error 404: Not Found' >&2; exit 1 ;; esac
               echo 'CLIPDOCK_PROGRESS {"downloaded_bytes":100,"total_bytes":100,"status":"finished","filename":"clip"}'
               file="$out/Clip $n [id]-0000.mp4"; printf video > "$file"
               printf 'CLIPDOCK_FILE "%s"\n' "$file"
-            done ;;
+            done
+            exit $failed ;;
           */outside)
             printf 'CLIPDOCK_FILE "%s"\n' "/tmp/elsewhere.mp4" ;;
           */slow)
@@ -75,6 +78,9 @@ internal static class EngineChecks
             Assert(states.Count(s => s == "downloading") >= 3, "each video is shown as downloading again");
             (item, _, _) = await fixture.RunAsync("partly");
             Assert(item.State == "failed" && item.Detail.StartsWith("動画が見つかりません。") && item.Detail.EndsWith("\n3 本のうち 2 本は保存しました。再試行すると残りを保存します。"), item.Detail);
+            // The pictures of a post are no videos: with every video saved there is nothing left to retry.
+            (item, _, _) = await fixture.RunAsync("pictures");
+            Assert(item.State == "completed" && item.FileCount == 2, $"{item.State}: {item.Detail}");
         });
 
         Async("an engine error keeps its last lines without signed URL queries, login values or the session path", async fixture =>

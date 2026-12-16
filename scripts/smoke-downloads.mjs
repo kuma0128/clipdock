@@ -22,6 +22,8 @@ ffmpeg(["-i", path.join(fixture, "sample.mp4"), "-map", "0:v:0", "-map", "0:a:0"
 for (const name of ["clip1.mp4", "clip2.mp4", "clip3.mp4"]) fs.copyFileSync(path.join(fixture, "sample.mp4"), path.join(fixture, name));
 const page = (title, files) => `<!doctype html><title>${title}</title>${files.map(file => `<video src="${file}"></video>`).join("")}`;
 fs.writeFileSync(path.join(fixture, "several.html"), page("Three clips", ["clip1.mp4", "clip2.mp4", "clip3.mp4"]));
+// Sites tell the videos of a post apart at the end of the title and id, beyond what a file name keeps of them.
+fs.writeFileSync(path.join(fixture, "a-post-whose-address-is-longer-than-a-file-name-may-keep-of-it.html"), page("長い投稿のタイトル".repeat(8), ["clip1.mp4", "clip2.mp4", "clip3.mp4"]));
 fs.writeFileSync(path.join(fixture, "partly.html"), page("Two of three", ["clip1.mp4", "gone.mp4", "clip3.mp4"]));
 
 const active = new Map(); let maxConcurrentJobs = 0;

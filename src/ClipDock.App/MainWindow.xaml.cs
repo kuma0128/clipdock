@@ -52,8 +52,8 @@ public partial class MainWindow : Window
     private bool checkingUpdate;
     private bool updateRequested;
     private bool applyingUpdate;
-    // After a failed update ClipDock is opened again as it was. Starting the same update at once would restart it over and
-    // over, so for a day only the button does.
+    // Until then only the button starts an update. After a failed one ClipDock is opened again as it was, and starting the
+    // same update at once would restart it over and over; a notification also needs a moment to be read.
     private DateTime automaticUpdateFrom = DateTime.MinValue;
     private UpdateOffer? updateOffer;
     private string? updateFile;
@@ -132,6 +132,8 @@ public partial class MainWindow : Window
             catch (Exception ex) { LoginStatus.Text = ex.Message; }
         }, DispatcherPriority.Background);
         UpdateFormat();
+        IsVisibleChanged += (_, _) => { if (InSight) library.MarkSeen(); };
+        StateChanged += (_, _) => { if (InSight) library.MarkSeen(); };
         Closing += OnClosing;
         Closed += (_, _) => { engineTimer.Stop(); updateCancellation.Cancel(); trayIcon.Dispose(); browserOverlay.Dispose(); browserSession.Dispose(); };
     }
@@ -274,10 +276,17 @@ public partial class MainWindow : Window
         EngineButton.IsEnabled = !shuttingDown && !installing && library.ActiveOperations == 0;
         if (!shuttingDown) SaveState();
         RefreshSummary();
-        if (IsVisible && WindowState != WindowState.Minimized) library.MarkSeen();
-        else if (library.TakeNotice() is { } notice) trayIcon.Notify(notice.Title, notice.Message);
+        if (InSight) library.MarkSeen();
+        else if (library.TakeNotice() is { } notice)
+        {
+            trayIcon.Notify(notice.Title, notice.Message);
+            // An update quits ClipDock and takes the notification with it: leave time to read it.
+            var readBy = DateTime.UtcNow + TimeSpan.FromMinutes(5);
+            if (automaticUpdateFrom < readBy) automaticUpdateFrom = readBy;
+        }
         TryApplyUpdate(updateRequested);
     }
+    private bool InSight => IsVisible && WindowState != WindowState.Minimized;
     private void ShowTaskbarProgress()
     {
         var progress = library.OverallProgress;
