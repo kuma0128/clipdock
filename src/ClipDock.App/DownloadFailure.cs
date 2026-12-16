@@ -12,15 +12,20 @@ public static partial class DownloadFailure
     // A drive that was unplugged, a folder without the right to write, a network share that is gone.
     internal const string DestinationHint = "保存先のフォルダーに書き込めません。ドライブがつながっているか確認するか、「保存先を変更」で別の場所を選んでから保存し直してください。";
 
+    private const string SpaceHint = "保存先の空き容量が足りません。空きを増やすか、「保存先を変更」で別の場所を選んでから保存し直してください。";
+    private const string InUseHint = "前回の作業ファイルを、ほかのプログラムが使用しています。少し待ってから再試行してください。";
+    private const string ConnectionHint = "サイトに接続できませんでした。インターネット接続とURLを確認して、再試行してください。";
+
     // The first cause with a matching phrase applies, so the more specific ones come first.
     private static readonly (string Hint, string[] Phrases)[] Causes =
     [
-        ("保存先の空き容量が足りません。空きを増やすか、「保存先を変更」で別の場所を選んでから保存し直してください。",
+        (SpaceHint,
             ["No space left on device", "[Errno 28]", "[WinError 112]"]),
-        ("前回の作業ファイルを、ほかのプログラムが使用しています。少し待ってから再試行してください。", ["being used by another process", "[WinError 32]"]),
+        (InUseHint, ["being used by another process", "[WinError 32]"]),
         (DestinationHint, ["Permission denied", "[WinError 3]", "[WinError 5]", "[WinError 21]", "unable to open for writing"]),
         ("DRM（コピー防止）で保護された動画のため、保存できません。", [" DRM"]),
         ("お住まいの地域からは視聴できない動画です。", ["in your country", "in your region", "in your location", "from your location", "geo restriction", "geo-restrict"]),
+        ("音声を取り出せませんでした。音声のない動画か、受け取ったファイルが動画ではない可能性があります。ブラウザーでページを開いて確認してください。", ["unable to obtain file audio codec"]),
         ("まだ始まっていない配信・プレミア公開です。始まってから再試行してください。", ["live event will begin", "Premieres in", "Premiere will begin"]),
         ("ログインが必要な動画です。「ログイン」からサイトにサインインし、「この保存にログイン情報を使う」をONにして再試行してください。",
             ["Sign in to", "Sign in if", "--cookies", "login required", "need to log in", "Private video", "members-only", "registered users", "requires authentication", "HTTP Error 401"]),
@@ -29,7 +34,7 @@ public static partial class DownloadFailure
         ("動画が見つかりません。削除や非公開になっていないか、ブラウザーでページを開いて確認してください。",
             ["HTTP Error 404", "HTTP Error 410", ": Not found", "video is unavailable", "Video unavailable", "has been removed", "no longer available", "been terminated", "does not exist"]),
         ("このページからの保存には対応していません。動画そのもののページのURLか確認してください。", ["Unsupported URL"]),
-        ("サイトに接続できませんでした。インターネット接続とURLを確認して、再試行してください。",
+        (ConnectionHint,
             ["getaddrinfo failed", "Failed to resolve", "timed out", "Connection refused", "Connection reset", "Connection aborted", "Network is unreachable", "RemoteDisconnected", "TransportError", "HTTP Error 5"]),
         ("動画の情報を読み取れませんでした。サイトの変更が原因のことがあります。ClipDockを開き直すと、保存エンジンの更新を確認します。",
             ["No video formats found", "Requested format is not available", "Unable to extract", "Failed to extract", "please report this issue"])
@@ -38,6 +43,10 @@ public static partial class DownloadFailure
     // Advice for the engine's command line, and the second copy of a network error.
     [GeneratedRegex(@"(;? ?please report this issue on .*|( If it is not, then)? ?\buse --[a-z].*| \(caused by .*\))$", RegexOptions.IgnoreCase | RegexOptions.Multiline)]
     private static partial Regex EngineAdvice();
+
+    // The disk is full or not there, a file is in use, or the line is down: what was fetched so far is as good as before.
+    internal static bool IsPassing(string error) => Causes.Where(cause => cause.Hint is SpaceHint or InUseHint or DestinationHint or ConnectionHint)
+        .Any(cause => cause.Phrases.Any(phrase => error.Contains(phrase, StringComparison.OrdinalIgnoreCase)));
 
     public static string Describe(string? url, string? detail)
     {

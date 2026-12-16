@@ -18,7 +18,7 @@ public static class DownloadPlan
     // not what a video page's URL asks for; it ends here instead of filling the disk.
     public const int MaxEntries = 20;
 
-    public static ProcessStartInfo Create(DownloadRequest input, string tools, string output, string jobId, string? cookieFile = null)
+    public static ProcessStartInfo Create(DownloadRequest input, string tools, string output, string jobId, string? cookieFile = null, IReadOnlyList<string>? delivered = null)
     {
         var request = input.Validated();
         request.ValidateVideoPage();
@@ -26,11 +26,15 @@ public static class DownloadPlan
         var start = new ProcessStartInfo(Path.Combine(tools, AppPaths.Executable("yt-dlp")))
         {
             // stdin is redirected so the caller can close it: the engine must never wait on (or inherit) a console or pipe.
+            // The engine works in the work folder and nowhere else. Given as an argument, a name like "%TEMP%" in the path would
+            // be taken for a variable.
+            WorkingDirectory = WorkDirectory(output, jobId),
             UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true,
             RedirectStandardError = true, StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8
         };
-        string[] args = ["--ignore-config", "--no-playlist", "--playlist-end", MaxEntries.ToString(System.Globalization.CultureInfo.InvariantCulture), "--no-colors", "--newline", "--progress", "--no-simulate", "--no-quiet",
-            "--encoding", "utf-8", "--windows-filenames", "--trim-filenames", "160", "--no-overwrites",
+        string[] args = ["--ignore-config", "--no-playlist", "--playlist-end", MaxEntries.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            "--max-downloads", MaxEntries.ToString(System.Globalization.CultureInfo.InvariantCulture), "--no-colors", "--newline", "--progress", "--no-simulate", "--no-quiet",
+            "--encoding", "utf-8", "--windows-filenames", "--no-overwrites",
             // A connection that drops (Wi-Fi changing, a laptop waking up) is picked up again for about a minute. Refusals by
             // the site are not repeated, apart from single fragments.
             "--socket-timeout", "30", "--retries", "8", "--fragment-retries", "6", "--retry-sleep", "exp=1:20", "--retry-sleep", "fragment:exp=1:20", "--abort-on-unavailable-fragments",
@@ -38,11 +42,12 @@ public static class DownloadPlan
             // connections than a browser opens to a site, and save in about a third of the time. See WorkFolder for retries.
             "--concurrent-fragments", "4",
             "--ffmpeg-location", tools, "--js-runtimes", "deno:" + Path.Combine(tools, AppPaths.Executable("deno")),
-            "--paths", Path.GetFullPath(output), "--paths", "temp:" + WorkDirectory(output, jobId), "--output", $"{FileName(jobId, WorkDirectory(output, jobId))}.%(ext)s",
+            "--output", WorkName,
             "--progress-template", "download:CLIPDOCK_PROGRESS %(progress)j",
             "--print", "before_dl:CLIPDOCK_ENTRY %(.{playlist_index,n_entries,playlist_title})j",
-            "--print", "before_dl:CLIPDOCK_SOURCE %(.{playlist_index,id,extractor_key,timestamp,filesize,format_id,url})j", "--print", "before_dl:CLIPDOCK_ADDRESSES %(requested_formats.:.url)j",
-            "--print", "before_dl:CLIPDOCK_TITLE %(title)j", "--print", "before_dl:CLIPDOCK_PARTS %(requested_formats.:.format_id)j",
+            "--print", "before_dl:CLIPDOCK_TITLE %(title)j",
+            "--print", "before_dl:CLIPDOCK_SOURCE %(.{playlist_index,id,title,extractor_key,timestamp,filesize,duration,format_id,url})j",
+            "--print", "before_dl:CLIPDOCK_ADDRESSES %(requested_formats.:.url)j", "--print", "before_dl:CLIPDOCK_NAME %(filename)j", "--print", "before_dl:CLIPDOCK_PARTS %(requested_formats.:.format_id)j",
             "--print", "after_move:CLIPDOCK_FILE %(filepath)j"];
         foreach (var arg in args) start.ArgumentList.Add(arg);
         string[] formatArgs = request.Format == "mp3"
@@ -52,6 +57,11 @@ public static class DownloadPlan
                 "--postprocessor-args", "VideoConvertor+ffmpeg_o:-c:v libx264 -preset fast -crf 20 -c:a aac -b:a 192k -movflags +faststart"];
         foreach (var arg in formatArgs) start.ArgumentList.Add(arg);
         start.ArgumentList.Add("--no-plugin-dirs");
+        // Videos of the page that were saved by an earlier attempt, by place and id. One with other characters is fetched again and
+        // dropped.
+        var known = (delivered ?? []).Where(key => key.Length is > 0 and <= 100 && key.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.')).ToArray();
+        if (known.Length > 0)
+            foreach (var arg in new[] { "--parse-metadata", $"pre_process:{WorkStem}:%(clipdock_key)s", "--match-filters", string.Join(" & ", known.Select(key => $"clipdock_key!='{key}'")) }) start.ArgumentList.Add(arg);
         if (request.UseLogin && cookieFile is not null)
         {
             if (!Path.IsPathFullyQualified(cookieFile)) throw new ArgumentException("Invalid session file path.");
@@ -64,16 +74,33 @@ public static class DownloadPlan
         return start;
     }
 
-    // Title, the site's id and the job, with the position for one of several videos: sites tell those apart only at the end of
-    // the title and id, which the limits cut off, and videos of the same name are skipped as already saved. The limits add up
-    // to less than --trim-filenames, so the end that keeps names apart is never cut.
-    // Windows refuses paths of 260 characters and more unless it is set up for them: in a deep folder the title gives way,
-    // leaving room for the engine's own endings (".f137.mp4.part-Frag1234.part").
-    private static string FileName(string jobId, string work)
+    // The name in the work folder: the video's place and id in plain letters, so that a retry finds its files again.
+    private const string WorkStem = "%(playlist_index|0)s-%(id)#.40S", WorkName = WorkStem + ".%(ext)s";
+
+    // The name in the destination: title, the site's id and the job, with the place for one of several videos. Characters
+    // Windows does not allow become look-alikes, as yt-dlp writes them.
+    public static string ResultName(string title, string id, string job, int place, string extension, string output)
     {
-        const int rest = 2 + 50 + 2 + 8 + 5, endings = 30;
-        var title = OperatingSystem.IsWindows() ? Math.Clamp(259 - work.Length - 1 - endings - rest, 20, 90) : 90;
-        return $"%(title).{title}B [%(id).50B]-{jobId[..8]}%(playlist_index&-{{}}|)s";
+        const string forbidden = "\"*:<>?|/\\", allowed = "＂＊：＜＞？｜⧸⧹";
+        static string Limit(string text, int bytes)
+        {
+            while (System.Text.Encoding.UTF8.GetByteCount(text) > bytes) text = text[..^(text.Length > 1 && char.IsLowSurrogate(text[^1]) && char.IsHighSurrogate(text[^2]) ? 2 : 1)];
+            return text;
+        }
+        static string Clean(string text, int bytes)
+        {
+            var letters = new System.Text.StringBuilder();
+            foreach (var rune in text.EnumerateRunes())
+                if (rune.IsBmp && forbidden.IndexOf((char)rune.Value) is >= 0 and var index) letters.Append(allowed[index]);
+                else if (System.Text.Rune.IsWhiteSpace(rune)) letters.Append(' ');
+                else if (!System.Text.Rune.IsControl(rune) && rune != System.Text.Rune.ReplacementChar) letters.Append(rune.ToString());
+            return Limit(letters.ToString().Trim(), bytes).Trim();
+        }
+        var rest = $" [{Clean(id, 50)}]-{job[..8]}{(place > 0 ? "-" + place.ToString(System.Globalization.CultureInfo.InvariantCulture) : "")}";
+        // Windows refuses paths of 260 characters and more unless it is set up for them: in a deep folder the title gives way.
+        var room = OperatingSystem.IsWindows() ? Math.Clamp(255 - Path.GetFullPath(output).Length - 1 - rest.Length - extension.Length, 20, 90) : 90;
+        var name = Clean(title, room);
+        return (name.Length > 0 ? name : "video") + rest + extension;
     }
 
     public static string WorkDirectory(string output, string jobId)

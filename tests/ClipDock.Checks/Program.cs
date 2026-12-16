@@ -430,16 +430,11 @@ Check("CLI uses discrete arguments and URL terminator, ignores external configs"
     Assert(start.ArgumentList[^2] == "--" && start.ArgumentList[^1] == url);
     Assert(start.ArgumentList.Contains("--ignore-config") && start.ArgumentList.Contains("--no-playlist"));
     Assert(start.ArgumentList[start.ArgumentList.IndexOf("--playlist-end") + 1] == "20");
-    // Longest possible name: 90 + " [" + 50 + "]-" + 8 + "-1000" characters, within what is never trimmed.
-    Assert(start.ArgumentList[start.ArgumentList.IndexOf("--output") + 1] == "%(title).90B [%(id).50B]-aaaaaaaa%(playlist_index&-{}|)s.%(ext)s");
-    // In a deep folder on Windows the title is shortened, so the engine's longest file stays below 260 characters.
-    if (OperatingSystem.IsWindows())
-        foreach (var (folder, title) in new[] { (@"C:\Users\user\Downloads\ClipDock", 81), (@"D:\" + new string('d', 60) + @"\" + new string('e', 40), 20) })
-        {
-            var name = DownloadPlan.Create(new DownloadRequest { Url = url }, Rooted("tools"), folder, new string('a', 32)).ArgumentList is var deep ? deep[deep.IndexOf("--output") + 1] : "";
-            Assert(name.StartsWith($"%(title).{title}B "), name);
-        }
-    Assert(90 + 2 + 50 + 2 + 8 + 5 <= int.Parse(start.ArgumentList[start.ArgumentList.IndexOf("--trim-filenames") + 1]));
+    // It works in its own folder only, and no path of the user's is given to it.
+    Assert(start.WorkingDirectory == DownloadPlan.WorkDirectory(Rooted("video space"), new string('a', 32)) && !start.ArgumentList.Contains("--paths") && !start.ArgumentList.Any(a => a.Contains("video space")));
+    Assert(start.ArgumentList[start.ArgumentList.IndexOf("--output") + 1] == "%(playlist_index|0)s-%(id)#.40S.%(ext)s" && !start.ArgumentList.Contains("--match-filters"));
+    var again = DownloadPlan.Create(new DownloadRequest { Url = url }, Rooted("tool space"), Rooted("video space"), new string('a', 32), null, ["2-abc-1_2", "it's", "", "x y"]).ArgumentList;
+    Assert(again[again.IndexOf("--match-filters") + 1] == "clipdock_key!='2-abc-1_2'" && again[again.IndexOf("--match-filters") - 1] == "pre_process:%(playlist_index|0)s-%(id)#.40S:%(clipdock_key)s", "only ids that need no quoting are passed over");
     Assert(start.ArgumentList.Contains("bv*+ba/b"));
     Assert(start.ArgumentList.Contains("--recode-video") && start.ArgumentList.Contains("--abort-on-unavailable-fragments"));
     Assert(start.ArgumentList[start.ArgumentList.IndexOf("--concurrent-fragments") + 1] == "4");
@@ -475,109 +470,170 @@ Check("MP3 extracts best available audio without a video height cap or video rec
     Assert(!DownloadPlan.IsOutputFile(Path.Combine(videos, "audio.mp3"), videos, "mp4"));
     Assert(!DownloadPlan.IsOutputFile(Path.Combine(videos, "..", "audio.mp3"), videos, "mp3"));
 });
-// The work folder's rules, each against files an interrupted save can leave. "J" stands for the job's number in the names.
+// The work folder's rules, each against files an interrupted save can leave.
 void WithWorkFolder(Action<WorkFolderTrial> test)
 {
-    var trial = new WorkFolderTrial();
-    try { test(trial); }
-    finally { trial.Dispose(); }
+    using var trial = new WorkFolderTrial();
+    test(trial);
 }
-Check("a retry builds only on files known to be whole or a true beginning, and deletes the rest", () => WithWorkFolder(trial =>
+Check("a retry builds only on files known to be whole or a true beginning, and deletes the rest of the work folder", () => WithWorkFolder(trial =>
 {
     // Left by a version that took no notes: nothing can be told about what is in the work folder.
-    trial.Put("Old [x]-J.mp4.part", 10); trial.Put("Old [x]-J.mp3", 5); Directory.CreateDirectory(Path.Combine(trial.Work, "folder"));
+    trial.Put("Old.mp4.part", 10); trial.Put("Old.mp3", 5); Directory.CreateDirectory(Path.Combine(trial.Work, "folder"));
     var first = trial.Open();
     Assert(trial.Left() == "");
-    Assert(trial.Says(first, "V [x]-J.f137.mp4", 100) && trial.Says(first, "V [x]-J.f140.m4a", 50) && trial.Says(first, "Done [y]-J-2.mp4", 30) && trial.Says(first, "Unknown [z]-J-3.mp4", 0));
+    Assert(first.AcceptsSource(trial.Video("0-x")) && trial.Says(first, "0-x.f137.mp4", 100) && trial.Says(first, "0-x.f140.m4a", 50) && trial.Says(first, "2-y.mp4", 30) && trial.Says(first, "3-z.mp4", 0));
     // A file in pieces stays one, although its last word gives a size.
-    Assert(trial.Says(first, "Pieces [p]-J-4.mp4", 0, pieces: true) && trial.Says(first, "Pieces [p]-J-4.mp4", 70, finished: true));
-    foreach (var (name, length) in new[] { ("V [x]-J.f137.mp4.part", 40), ("V [x]-J.f140.m4a", 50), ("Done [y]-J-2.mp4.part", 30), ("Unknown [z]-J-3.mp4.part", 9), ("Pieces [p]-J-4.mp4", 70),
-        ("Pieces [p]-J-4.mp4.part", 20), ("Pieces [p]-J-4.mp4.ytdl", 3), ("Pieces [p]-J-4.mp4.part-Frag7", 4), ("V [x]-J.mp4", 12), ("V [x]-J.temp.mp4", 8), ("V [x]-J.mp3", 6) }) trial.Put(name, length);
+    Assert(trial.Says(first, "4-p.mp4", 0, pieces: true) && trial.Says(first, "4-p.mp4", 70, finished: true));
+    foreach (var (name, length) in new[] { ("0-x.f137.mp4.part", 40), ("0-x.f140.m4a", 50), ("2-y.mp4.part", 30), ("3-z.mp4.part", 9), ("4-p.mp4", 70),
+        ("4-p.mp4.part", 20), ("4-p.mp4.ytdl", 3), ("4-p.mp4.part-Frag7", 4), ("0-x.mp4", 12), ("0-x.temp.mp4", 8), ("0-x.mp3", 6) }) trial.Put(name, length);
     // The finished track, the beginning of the other one, and the file that only lacked its name. Twice, as the notes stay.
     for (var i = 0; i < 2; i++)
     {
         var again = trial.Open();
-        Assert(trial.Left() == "Done [y]-J-2.mp4:30 V [x]-J.f137.mp4.part:40 V [x]-J.f140.m4a:50", trial.Left());
-        Assert(trial.Says(again, "V [x]-J.f140.m4a", 50, finished: true) && trial.Says(again, "V [x]-J.f137.mp4", 100) && again.Mismatch is null);
+        Assert(trial.Left() == "0-x.f137.mp4.part:40 0-x.f140.m4a:50 2-y.mp4:30" && !again.BuiltOnEarlier, trial.Left());
+        Assert(again.AcceptsSource(trial.Video("0-x")) && again.BuiltOnEarlier && trial.Says(again, "0-x.f140.m4a", 50, finished: true) && trial.Says(again, "0-x.f137.mp4", 100) && again.Mismatch is null);
     }
-    trial.Open(fromScratch: true);
-    Assert(trial.Left() == "");
     // A beginning longer than the file, a changed finished file, old notes and unreadable ones are worth nothing.
-    Assert(trial.Says(trial.Open(), "B [b]-J.mp4", 10)); trial.Put("B [b]-J.mp4.part", 11); trial.Open(); Assert(trial.Left() == "");
-    Assert(trial.Says(trial.Open(), "C [c]-J.mp4", 10)); trial.Put("C [c]-J.mp4", 9); trial.Open(); Assert(trial.Left() == "");
-    var notes = Path.Combine(trial.Work, "clipdock.json");
-    foreach (var damaged in new[] { System.Text.RegularExpressions.Regex.Replace(File.ReadAllText(notes), "\"Begun\":\"[^\"]*\"", "\"Begun\":\"2020-01-01T00:00:00+00:00\""), "{half", "null", "{\"Sizes\":null}" })
+    Assert(trial.Says(trial.Open(), "0-b.mp4", 10)); trial.Put("0-b.mp4.part", 11); trial.Open(); Assert(!trial.Left().Contains("0-b"));
+    Assert(trial.Says(trial.Open(), "0-c.mp4", 10)); trial.Put("0-c.mp4", 9); trial.Open(); Assert(!trial.Left().Contains("0-c"));
+    foreach (var damage in new Func<string, string>[]
     {
-        Assert(trial.Says(trial.Open(), "D [d]-J.mp4", 10)); trial.Put("D [d]-J.mp4.part", 5);
-        if (damaged.Contains("2020")) File.WriteAllText(notes, System.Text.RegularExpressions.Regex.Replace(File.ReadAllText(notes), "\"Begun\":\"[^\"]*\"", "\"Begun\":\"2020-01-01T00:00:00+00:00\"")); else File.WriteAllText(notes, damaged);
+        text => System.Text.RegularExpressions.Regex.Replace(text, "\"Begun\":\"[^\"]*\"", "\"Begun\":\"2020-01-01T00:00:00+00:00\""),
+        // Written before the PC was started last, and never seen to end: a power cut.
+        text => text.Replace("\"Ended\":true", "\"Ended\":false"), _ => "{half", _ => "null", _ => "{\"Sizes\":null}", _ => "{\"Sizes\":{},\"Delivered\":[null]}"
+    })
+    {
+        Assert(trial.Says(trial.Open(), "0-d.mp4", 10)); trial.Put("0-d.mp4.part", 5);
+        trial.Notes = damage(trial.Notes);
         trial.Open();
-        Assert(trial.Left() == "", damaged);
+        Assert(trial.Left() == "", trial.Left());
     }
 }));
 Check("an attempt in which a file changes or ends early is refused", () => WithWorkFolder(trial =>
 {
     // After a reconnection, at the end, and for a beginning from before; a compressed answer may turn out larger.
     var work = trial.Open();
-    Assert(trial.Says(work, "A [a]-J.mp4", 100) && trial.Says(work, "A [a]-J.mp4", 100) && trial.Says(work, "A [a]-J.mp4", 140, finished: true) && work.Mismatch is null);
+    Assert(trial.Says(work, "0-a.mp4", 100) && trial.Says(work, "0-a.mp4", 100) && trial.Says(work, "0-a.mp4", 140, finished: true) && work.Mismatch is null);
     foreach (var (size, finished) in new[] { (60L, false), (0L, false), (101L, false), (99L, true) })
     {
         work = trial.Open(fromScratch: true);
-        Assert(trial.Says(work, "B [b]-J.webm", 100) && !trial.Says(work, "B [b]-J.webm", size, finished: finished) && work.Mismatch!.StartsWith("B [b]"), $"{size} {finished}");
+        Assert(trial.Says(work, "0-b.webm", 100) && !trial.Says(work, "0-b.webm", size, finished: finished) && work.Mismatch == "0-b.webm", $"{size} {finished}");
     }
     work = trial.Open(fromScratch: true);
-    Assert(trial.Says(work, "C [c]-J.mp4", 0) && trial.Says(work, "C [c]-J.mp4", 0) && trial.Says(work, "C [c]-J.mp4", 77, finished: true), "a site that tells no size cannot be checked");
-    work = trial.Open(fromScratch: true);
-    Assert(trial.Says(work, "D [d]-J.mp4", 100)); trial.Put("D [d]-J.mp4.part", 40);
-    work = trial.Open();
-    Assert(work.AcceptsSource(0, false, "22", ["https://cdn.example/key1/d.mp4"]) && work.ContinuationFailed && !trial.Says(work, "D [d]-J.mp4", 101) && !work.ContinuationFailed);
+    Assert(trial.Says(work, "0-c.mp4", 0) && trial.Says(work, "0-c.mp4", 0) && trial.Says(work, "0-c.mp4", 77, finished: true), "a site that tells no size cannot be checked here");
 }));
-Check("files kept for a video go when it comes from somewhere else, and a reordered page is noticed", () => WithWorkFolder(trial =>
+Check("files kept for a video are used only when they are from the same place", () => WithWorkFolder(trial =>
 {
-    WorkFolder Kept(bool byPlace)
+    WorkFolder Kept(VideoSource video)
     {
         var work = trial.Open(fromScratch: true);
-        Assert(work.AcceptsSource(1, byPlace, "22", ["https://a.cdn.example/key1/one.mp4?sig=1"]) && trial.Says(work, "One [1]-J-1.mp4", 100));
-        trial.Put("One [1]-J-1.mp4.part", 40);
+        Assert(work.AcceptsSource(video) && trial.Says(work, video.Stem + ".mp4", 100));
+        trial.Put(video.Stem + ".mp4.part", 40);
         return trial.Open();
     }
+    var one = trial.Video("1-one", "https://a.cdn.example/key1/one.mp4?sig=1");
     // Another server, signature or folder is still the same file, unless the place on the page is all that names the video.
-    Assert(Kept(false).AcceptsSource(1, false, "22", ["https://b.cdn.example/key2/one.mp4?sig=2"]));
-    Assert(!Kept(true).AcceptsSource(1, true, "22", ["https://b.cdn.example/key2/one.mp4"]));
-    Assert(!Kept(false).AcceptsSource(1, false, "22", ["https://a.cdn.example/key1/two.mp4"]));
-    Assert(!Kept(false).AcceptsSource(1, false, "18", ["https://a.cdn.example/key1/one.mp4"]), "another format under the same name");
-    Assert(Kept(false).AcceptsSource(2, false, "22", ["https://a.cdn.example/key1/two.mp4"]), "nothing is kept for the second video");
-
-    var saved = trial.Open(fromScratch: true);
-    Assert(saved.AcceptsSource(1, true, "0", ["https://example.com/1.mp4"]));
-    trial.PutResult("One [1]-J-1.mp4"); saved.NoteResult(Path.Combine(trial.Output, trial.Name("One [1]-J-1.mp4")));
-    Assert(trial.Open().AcceptsSource(1, true, "0", ["https://example.com/1.mp4"]));
-    var moved = trial.Open();
-    Assert(!moved.AcceptsSource(1, true, "0", ["https://example.com/2.mp4"]) && moved.PageChanged && moved.Mismatch is null);
-    moved.CleanUpAsync().GetAwaiter().GetResult();
-    Assert(trial.Results() == "One [1]-J-1.mp4", "a saved video is never deleted for that");
+    Assert(Kept(one).AcceptsSource(one with { Addresses = ["https://b.cdn.example/key2/one.mp4?sig=2"] }));
+    Assert(!Kept(one).AcceptsSource(one with { Addresses = ["https://a.cdn.example/key1/two.mp4"] }));
+    Assert(!Kept(one).AcceptsSource(one with { Details = "another format" }));
+    Assert(Kept(one).AcceptsSource(trial.Video("2-two", "https://a.cdn.example/key1/two.mp4")), "nothing is kept for the second video");
+    var placed = one with { ByPlaceOnly = true };
+    Assert(Kept(placed).AcceptsSource(placed) && !Kept(placed).AcceptsSource(placed with { Addresses = ["https://a.cdn.example/key2/one.mp4"] }));
+    // Without an id, a date or a size nothing would tell that the file was replaced.
+    Assert(!Kept(placed with { Dated = false }).AcceptsSource(placed with { Dated = false }) && Kept(one with { Dated = false }).AcceptsSource(one with { Dated = false }));
 }));
-Check("only this job's unfinished results are deleted from the destination, whatever other files are called", () => WithWorkFolder(trial =>
+Check("nothing in the destination is ever deleted or overwritten, and every finished video gets there once", () => WithWorkFolder(trial =>
 {
-    string[] own = ["Vol.mp4", "Vol.txt", "Vol.first look [x]-99999999.mp4", "Vol.first look [x].mp4", "J.mp4", "Note about -J.txt", "x]-J", "Vol.first look [x]-Jb.mp4"];
-    foreach (var name in own) trial.PutResult(name);
-    void Intact(string and = "") => Assert(trial.Results() == string.Join(" | ", own.Append(and).Where(n => n.Length > 0).Order(StringComparer.Ordinal)), trial.Results());
-    // Without notes nobody can tell whose work it was.
-    trial.PutResult("Old [x]-J.mp4"); trial.Open(); Intact("Old [x]-J.mp4"); File.Delete(Path.Combine(trial.Output, trial.Name("Old [x]-J.mp4")));
+    string[] own = ["One [1]-01234567-1.srt", "One [1]-01234567-1.edited.mp4", "One [1]-01234567.txt", "Vol.mp4", "Two [2]-01234567-2.mp4"];
+    foreach (var name in own) File.WriteAllText(Path.Combine(trial.Output, name), "the user's own");
+    void Intact() { foreach (var name in own) Assert(File.ReadAllText(Path.Combine(trial.Output, name)) == "the user's own", name); }
+    void Finish(WorkFolder work, VideoSource video, int size = 100, bool different = false)
+    {
+        Assert(work.AcceptsSource(video) && trial.Says(work, video.Stem + ".mp4", size) && trial.Says(work, video.Stem + ".mp4", size, finished: true));
+        trial.Put(video.Stem + ".mp4", size, different ? (byte)1 : (byte)video.Place); work.EngineFinished(video.Stem + ".mp4");
+    }
+    bool Deliver(WorkFolder work, string bad = "none") => work.DeliverAsync((file, known, seconds) => Task.FromResult(known && seconds == 0 && Path.GetFileName(file) != bad)).GetAwaiter().GetResult();
+    var one = trial.Video("1-1") with { Title = "One", Id = "1", Place = 1 };
+    var two = trial.Video("2-2") with { Title = "Two", Id = "2", Place = 2 };
 
-    // Stopped while the result was copied into the destination or tagged there.
-    trial.PutResult("Vol.first look [x]-J.mp4"); trial.PutResult("Two [y]-J-2.temp.mp3"); trial.Open(); Intact();
-    // Reported as finished: it stays, also when a later attempt stops.
     var work = trial.Open();
-    trial.PutResult("Vol.first look [x]-J-1.mp4"); work.NoteResult(Path.Combine(trial.Output, trial.Name("Vol.first look [x]-J-1.mp4")));
-    work.CleanUpAsync().GetAwaiter().GetResult(); trial.Open(); Intact("Vol.first look [x]-J-1.mp4");
+    Finish(work, one); Finish(work, two);
+    Assert(Deliver(work)); Intact();
+    // The user's file has the name of the second one already.
+    Assert(work.Results.Select(Path.GetFileName).SequenceEqual(["One [1]-01234567-1.mp4", "Two [2]-01234567-2 (2).mp4"]) && work.Results.All(File.Exists) && trial.Left() == "");
+    Assert(work.DeliveredKeys.SequenceEqual(["1-1", "2-2"]));
 
-    // A file that did not add up takes its own result along, and only that.
+    // Fetched again, or renamed by the user since: it is there once, and what the user made of it stays.
+    File.Move(Path.Combine(trial.Output, "One [1]-01234567-1.mp4"), Path.Combine(trial.Output, "My title.mp4"));
+    work = trial.Open(); Finish(work, two); Finish(work, one);
+    Assert(Deliver(work) && work.Results.Count == 2 && File.Exists(Path.Combine(trial.Output, "My title.mp4")) && Directory.GetFiles(trial.Output).Length == own.Length + 2, string.Join(" | ", Directory.GetFiles(trial.Output))); Intact();
+
+    // Ended before it could be told that the save is complete, and saved once more.
+    trial.Notes = "{}"; File.Delete(Path.Combine(trial.Output, "Two [2]-01234567-2 (2).mp4"));
+    work = trial.Open(); Finish(work, one); Finish(work, two); Assert(Deliver(work));
+    work = trial.Open(); trial.Notes = "{}"; work = trial.Open(); Finish(work, one); Finish(work, two);
+    Assert(Deliver(work) && work.Results.Count == 2 && Directory.GetFiles(trial.Output).Length == own.Length + 3, string.Join(" | ", Directory.GetFiles(trial.Output))); Intact();
+
+    // ClipDock ended between the engine's last word and the delivery.
+    var three = trial.Video("3-3") with { Title = "Three", Id = "3", Place = 3 };
+    work = trial.Open(); Finish(work, three);
     work = trial.Open();
-    Assert(trial.Says(work, "Vol.first look [x]-J-2.mp4", 100) && !trial.Says(work, "Vol.first look [x]-J-2.mp4", 50, finished: true));
-    trial.PutResult("Vol.first look [x]-J-2.mp4"); work.NoteResult(Path.Combine(trial.Output, trial.Name("Vol.first look [x]-J-2.mp4")));
-    work.CleanUpAsync().GetAwaiter().GetResult();
-    Intact("Vol.first look [x]-J-1.mp4");
+    Assert(trial.Left() == "3-3.mp4:100" && Deliver(work) && work.Results.Count == 3 && File.Exists(Path.Combine(trial.Output, "Three [3]-01234567-3.mp4")));
+
+    // Not a video after all: it is not delivered, nothing of it is kept for the next attempt, and the one after it arrives.
+    var four = trial.Video("4-4") with { Title = "Four", Id = "4", Place = 4 };
+    // Some sites give every video of a post the id of the post.
+    var sameId = trial.Video("5-3", "https://example.com/5.mp4") with { Title = "Three too", Id = "3", Place = 5 };
+    work = trial.Open(); Finish(work, four); Finish(work, sameId);
+    Assert(!Deliver(work, bad: "4-4.mp4") && work.Mismatch == "4-4.mp4" && work.Results.Count == 4 && work.Results[^1].EndsWith("Three too [3]-01234567-5.mp4"));
+    trial.Open();
+    Assert(trial.Left() == "" && !Directory.GetFiles(trial.Output).Any(file => file.Contains("Four"))); Intact();
+
+    // Videos that only their place names: the same one again is dropped, another one at that place is kept as well.
+    var placed = trial.Video("6-page-6", "https://example.com/get?file=6") with { Title = "Six", Id = "page-6", Place = 6, ByPlaceOnly = true };
+    work = trial.Open(); Finish(work, placed); Assert(Deliver(work));
+    work = trial.Open(); Finish(work, placed); Assert(Deliver(work) && work.Results.Count == 5);
+    // The very same file from another address is dropped. Another one of the same size is not, nor the same one elsewhere on the page.
+    work = trial.Open(); Finish(work, placed with { Addresses = ["https://example.com/key/get?file=6"] }); Assert(Deliver(work) && work.Results.Count == 5);
+    work = trial.Open(); Finish(work, placed with { Addresses = ["https://example.com/get?file=7"] }, different: true); Assert(Deliver(work) && work.Results.Count == 6 && work.Places == 5 && work.DeliveredKeys.Count == 4); Intact();
+    work = trial.Open(); Finish(work, placed with { Stem = "7-page-7", Place = 7, Addresses = ["https://example.com/get?file=8"] }, different: true); Assert(Deliver(work) && work.Results.Count == 7 && work.Places == 6); Intact();
+
+    // Two pages of one feed with the same name: the second video would be taken for the first.
+    work = trial.Open(); Finish(work, placed with { Addresses = ["https://example.com/a/8.mp4"] }, 80);
+    Assert(!work.AcceptsSource(placed with { Addresses = ["https://example.com/b/8.mp4"] }) && work.Mismatch is not null && Deliver(work) && work.Results.Count == 8);
+    // A finished file nobody announced is never passed over in silence.
+    work = trial.Open(); trial.Put("9-9.mp4", 5); work.EngineFinished("9-9.mp4");
+    Assert(work.Mismatch == "9-9.mp4"); Intact();
 }));
+Check("what is put aside for a fresh start comes back when the site does not answer, and goes when it does", () => WithWorkFolder(trial =>
+{
+    var video = trial.Video("0-x");
+    WorkFolder Begun() { var begun = trial.Open(fromScratch: true); begun.SettleAsync().GetAwaiter().GetResult(); begun = trial.Open(fromScratch: true); Assert(begun.AcceptsSource(video) && trial.Says(begun, "0-x.mp4", 100)); trial.Put("0-x.mp4.part", 40); begun.SettleAsync().GetAwaiter().GetResult(); return trial.Open(); }
+    Assert(Begun().AcceptsSource(video) && trial.Left() == "0-x.mp4.part:40");
+    var refused = trial.Open(fromScratch: true);
+    Assert(trial.Left() == "aside:-1" && refused.AcceptsSource(video) && !refused.BuiltOnEarlier);
+    refused.SettleAsync().GetAwaiter().GetResult();
+    Assert(trial.Left() == "0-x.mp4.part:40" && trial.Open() is var back && back.AcceptsSource(video) && back.BuiltOnEarlier);
+    var answered = trial.Open(fromScratch: true);
+    Assert(answered.AcceptsSource(video) && trial.Says(answered, "0-x.mp4", 90)); trial.Put("0-x.mp4.part", 7);
+    answered.SettleAsync().GetAwaiter().GetResult();
+    Assert(trial.Left() == "0-x.mp4.part:7");
+}));
+Check("a result is named after the video, in letters Windows allows and within its longest path", () =>
+{
+    var folder = Rooted("videos");
+    string Name(string title, string id = "x1", int place = 0, string? output = null) => DownloadPlan.ResultName(title, id, "0123456789", place, ".mp4", output ?? folder);
+    Assert(Name("海辺の朝 😀") == "海辺の朝 😀 [x1]-01234567.mp4" && Name("Three clips (2)", "page-2", 2) == "Three clips (2) [page-2]-01234567-2.mp4");
+    Assert(Name("a:b?c*d|e<f>g\"h/i\\j") == "a：b？c＊d｜e＜f＞g＂h⧸i⧹j [x1]-01234567.mp4" && Name("  line\nbreak\t\0 ") == "line break [x1]-01234567.mp4");
+    Assert(Name("") == "video [x1]-01234567.mp4" && Name("cut \ud83c") == "cut [x1]-01234567.mp4" && Name("CON").StartsWith("CON ["));
+    foreach (var title in new[] { new string('長', 200), new string('a', 300), string.Concat(Enumerable.Repeat("👩‍👩‍👧", 40)) })
+    {
+        var name = Name(title, new string('b', 90), 20);
+        Assert(Encoding.UTF8.GetByteCount(name) < 180 && name.EndsWith($" [{new string('b', 50)}]-01234567-20.mp4") && !name.Contains('\ufffd'), name);
+        if (OperatingSystem.IsWindows()) Assert((@"C:\" + new string('d', 110) + @"\").Length + Name(title, new string('b', 90), 20, @"C:\" + new string('d', 110)).Length < 256);
+    }
+});
 Check("output verification tolerates missing or malformed paths", () =>
 {
     Assert(!DownloadPlan.IsOutputFile(null, videos) && !DownloadPlan.IsOutputFile("", videos));

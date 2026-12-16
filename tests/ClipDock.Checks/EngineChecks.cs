@@ -10,43 +10,52 @@ internal static class EngineChecks
     // Behaves according to the last path segment of the URL. It reads the same arguments DownloadPlan passes to yt-dlp.
     private const string StandIn = """
         #!/bin/sh
-        out=""; cookies=""; prev=""; url=""
+        cookies=""; prev=""; url=""
+        # Place, title, file: what the engine tells before it fetches a video.
+        announce() {
+          printf 'CLIPDOCK_SOURCE {"playlist_index":%s,"id":"id","title":%s,"extractor_key":"Site","url":"https://cdn.example/%s"}\n' "$1" "$2" "$3"
+          echo 'CLIPDOCK_ADDRESSES NA'
+          printf 'CLIPDOCK_NAME "%s"\n' "$3"
+        }
+        deliver() { printf video > "$1"; printf 'CLIPDOCK_FILE "%s/%s"\n' "$(pwd)" "$1"; }
         for arg in "$@"; do
-          if [ "$prev" = "--paths" ] && [ -z "$out" ]; then out="$arg"; fi
           if [ "$prev" = "--cookies" ]; then cookies="$arg"; fi
           prev="$arg"; url="$arg"
         done
         case "$url" in
           */ok)
             echo 'CLIPDOCK_TITLE "Stand-in title"'
+            announce null '"Stand-in"' 0-id.mp4
             echo 'CLIPDOCK_PARTS ["137","140"]'
             echo 'CLIPDOCK_PROGRESS {"downloaded_bytes":50,"total_bytes":100,"speed":1048576,"eta":3,"status":"downloading","filename":"video"}' >&2
             echo '[download] Got error: 50 bytes read, 50 more expected. Retrying (1/8)...'
             echo 'CLIPDOCK_PROGRESS {"downloaded_bytes":100,"total_bytes":100,"status":"finished","filename":"video"}' >&2
             echo 'CLIPDOCK_PROGRESS {"downloaded_bytes":20,"total_bytes":100,"status":"downloading","filename":"audio"}' >&2
             echo 'CLIPDOCK_PROGRESS {"downloaded_bytes":100,"total_bytes":100,"status":"finished","filename":"audio"}' >&2
-            file="$out/Stand-in [id]-0000.mp4"; printf video > "$file"
-            printf 'CLIPDOCK_FILE "%s"\n' "$file" ;;
+            deliver 0-id.mp4 ;;
+          */no-video)
+            announce null '"Page"' 0-id.mp4
+            printf 'sign in' > 0-id.mp4; printf 'CLIPDOCK_FILE "%s/0-id.mp4"\n' "$(pwd)" ;;
           */unreadable)
             printf '%s\n' 'CLIPDOCK_ENTRY {"playlist_index": 1, "n_entries": 2, "playlist_title": "cut \ud83c"}'
             printf '%s\n' 'CLIPDOCK_TITLE "cut \ud83c"'
             echo 'CLIPDOCK_PARTS {'
             echo 'CLIPDOCK_PROGRESS {"status":7}'
             printf temp > "$TMPDIR/unpacked"
-            file="$out/Odd [id]-0000.mp4"; printf video > "$file"
-            printf 'CLIPDOCK_FILE "%s"\n' "$file" ;;
+            announce 1 '"cut \ud83c"' 1-id.mp4
+            deliver 1-id.mp4 ;;
           */several|*/partly|*/pictures)
             failed=0
             for n in 1 2 3; do
               echo "CLIPDOCK_ENTRY {\"playlist_index\": $n, \"n_entries\": 3, \"playlist_title\": \"A post\"}"
               echo "CLIPDOCK_TITLE \"Clip $n\""
+              announce $n "\"Clip $n\"" $n-id.mp4
               echo 'CLIPDOCK_PARTS []'
               echo 'CLIPDOCK_PROGRESS {"downloaded_bytes":50,"total_bytes":100,"status":"downloading","filename":"clip"}'
               case "$url$n" in */pictures2) echo 'ERROR: [Instagram] 2: No video formats found!; please report this issue on  https://github.com/yt-dlp/yt-dlp/issues' >&2; failed=1; continue ;; esac
               case "$url$n" in */partly3) echo 'ERROR: [generic] 3: Unable to download webpage: HTTP Error 404: Not Found' >&2; exit 1 ;; esac
               echo 'CLIPDOCK_PROGRESS {"downloaded_bytes":100,"total_bytes":100,"status":"finished","filename":"clip"}'
-              file="$out/Clip $n [id]-0000.mp4"; printf video > "$file"
-              printf 'CLIPDOCK_FILE "%s"\n' "$file"
+              deliver $n-id.mp4
             done
             exit $failed ;;
           */lost)
@@ -85,7 +94,7 @@ internal static class EngineChecks
         {
             var (item, percents, states) = await fixture.RunAsync("ok");
             Assert(item.State == "completed" && item.Percent == 100 && item.Title == "Stand-in title", $"{item.State}: {item.Detail}");
-            Assert(File.Exists(item.FilePath) && DownloadPlan.IsOutputFile(item.FilePath, fixture.Output) && item.Detail == Path.GetFileName(item.FilePath));
+            Assert(item.FilePath == Path.Combine(fixture.Output, $"Stand-in [id]-{item.Id[..8]}.mp4") && File.ReadAllText(item.FilePath) == "video" && item.Detail == Path.GetFileName(item.FilePath), item.FilePath);
             Assert(percents.SequenceEqual(percents.Order()) && percents.Take(percents.Count - 1).All(p => p <= 95), string.Join(", ", percents));
             Assert(states.Contains("converting") && !Directory.Exists(DownloadPlan.WorkDirectory(fixture.Output, item.Id)));
         });
@@ -93,7 +102,7 @@ internal static class EngineChecks
         Async("several videos of one page are one item with one progress bar, the page's title and their number", async fixture =>
         {
             var (item, percents, states) = await fixture.RunAsync("several");
-            Assert(item.State == "completed" && item.Title == "A post" && item.FileCount == 3 && item.FilePath.EndsWith("Clip 1 [id]-0000.mp4"), $"{item.State}: {item.Title} {item.Detail}");
+            Assert(item.State == "completed" && item.Title == "A post" && item.FileCount == 3 && item.FilePath.EndsWith($"Clip 1 [id]-{item.Id[..8]}-1.mp4"), $"{item.State}: {item.Title} {item.Detail}");
             Assert(item.Meta.Contains("3 本") && percents.SequenceEqual(percents.Order()) && percents.Any(p => p is > 40 and < 55), string.Join(", ", percents));
             Assert(states.Count(s => s == "downloading") >= 3, "each video is shown as downloading again");
             (item, _, _) = await fixture.RunAsync("partly");
@@ -103,10 +112,16 @@ internal static class EngineChecks
             Assert(item.State == "completed" && item.FileCount == 2, $"{item.State}: {item.Detail}");
         });
 
+        Async("what a site sends instead of a video is not saved as one", async fixture =>
+        {
+            var (item, _, _) = await fixture.RunAsync("no-video");
+            Assert(item.State == "failed" && item.Detail.StartsWith("受け取ったファイルは、再生できる動画・音声ではありませんでした。") && Directory.GetFiles(fixture.Output).Length == 0, item.Detail);
+        });
+
         Async("lines the app cannot read never hold a save up, and the engine's temporary folder goes with it", async fixture =>
         {
             var (item, _, _) = await fixture.RunAsync("unreadable");
-            Assert(item.State == "completed", $"{item.State}: {item.Title} {item.Detail}");
+            Assert(item.State == "completed" && item.Detail == $"video [id]-{item.Id[..8]}-1.mp4", $"{item.State}: {item.Title} {item.Detail}");
             Assert(Directory.Exists(AppPaths.EngineTemp) && !Directory.EnumerateFileSystemEntries(AppPaths.EngineTemp).Any());
         });
 
@@ -162,10 +177,20 @@ internal static class EngineChecks
         {
             AppPaths.UseDataDirectory(Path.Combine(Root, "data"));
             Directory.CreateDirectory(Tools);
-            File.WriteAllText(Path.Combine(Tools, "yt-dlp"), StandIn.ReplaceLineEndings("\n") + "\n");
-            if (!OperatingSystem.IsWindows())
-                File.SetUnixFileMode(Path.Combine(Tools, "yt-dlp"), UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-            foreach (var name in new[] { "ffmpeg", "ffprobe", "deno" }) File.WriteAllText(Path.Combine(Tools, name), "");
+            void Tool(string name, string script)
+            {
+                File.WriteAllText(Path.Combine(Tools, name), script.ReplaceLineEndings("\n") + "\n");
+                if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(Path.Combine(Tools, name), UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            }
+            Tool("yt-dlp", StandIn);
+            // A file is a video when it says so.
+            Tool("ffprobe", """
+                #!/bin/sh
+                for arg in "$@"; do file="$arg"; done
+                [ "$(cat "$file")" = video ] || { echo 'Invalid data found when processing input' >&2; exit 1; }
+                echo '{"streams":[{"codec_type":"video"}],"format":{"format_name":"mov,mp4","duration":"3.0"}}'
+                """);
+            foreach (var name in new[] { "ffmpeg", "deno" }) Tool(name, "#!/bin/sh");
         }
 
         public async Task<(DownloadItem Item, List<double> Percents, List<string> States)> RunAsync(string page,

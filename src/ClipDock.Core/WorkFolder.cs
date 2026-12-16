@@ -2,86 +2,129 @@ using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 
 namespace ClipDock.Core;
 
-// The folder in which the engine builds one save. A retry starts with what the last attempt left there and in the
-// destination, and the engine believes any file it finds: a half-converted MP3 counts as finished, the beginning of one
-// file is continued with the rest of another, a transfer that was cut short counts as complete. ClipDock therefore takes
-// notes during an attempt: where each video came from, how large each file is, and which results were reported as done.
-// A retry keeps only what these notes show to be the same file, whole or a true beginning of it.
+// What the engine tells about the video it is about to fetch. ByPlaceOnly: the page gives its videos no id, "page-2" is just
+// the second one. Dated: the site told a date or a size, so that another file under the same name would be noticed.
+// Stem: its file name in the work folder without endings, made of its place and id.
+public sealed record VideoSource(string Title, string Id, int Place, string Stem, bool ByPlaceOnly, bool Dated, string Details, IReadOnlyList<string> Addresses, double Duration);
+
+// The folder in which one save is made, inside the destination. The engine works only here. A finished video is checked and
+// then moved to the destination, where ClipDock never deletes or overwrites anything.
 //
-// Three rules: only files that carry this job's number are ever deleted outside the work folder; whatever cannot be told
-// apart from something broken is fetched again; and an attempt in which a file does not add up is thrown away.
-public sealed partial class WorkFolder
+// A retry starts with what the last attempt left here, and the engine believes any file it finds: a half-converted MP3
+// counts as finished, the beginning of one file is continued with the rest of another, a transfer that was cut short
+// counts as complete. Notes taken during an attempt tell where each video came from and how large each file is. Only what
+// they show to be the same file, whole or a true beginning of it, is used again; an attempt in which a file does not add up
+// is thrown away.
+public sealed class WorkFolder
 {
-    private const string NotesFile = "clipdock.json", PartEnding = ".part";
+    private const string NotesFile = "clipdock.json", PartEnding = ".part", AsideFolder = "aside";
 
     private sealed record Notes
     {
         // File name → size of the whole file; 0 for one that comes in pieces or whose size the site does not tell.
-        public Dictionary<string, long> Sizes { get; init; } = [];
-        // Position on the page → what the video there was fetched from, as a checksum: addresses can hold keys.
-        public Dictionary<int, Source> Sources { get; init; } = [];
-        // Results in the destination that the engine reported as finished.
-        public HashSet<string> Done { get; init; } = [];
-        // The engine's process and when it started, as process numbers are used again.
+        public Dictionary<string, long> Sizes { get; set; } = [];
+        // File name without endings → what it was fetched from, as a checksum: addresses can hold keys.
+        public Dictionary<string, string> Sources { get; set; } = [];
+        // Finished by the engine, not yet in the destination.
+        public List<Finished> Finished { get; set; } = [];
+        // In the destination.
+        public List<Delivered> Delivered { get; set; } = [];
+        // The engine's process and when it started, as process numbers are used again. Ended: it was seen to end.
         public int Engine { get; set; }
         public long EngineStart { get; set; }
-        public DateTimeOffset Begun { get; init; } = DateTimeOffset.UtcNow;
+        public bool Ended { get; set; } = true;
+        public DateTimeOffset Begun { get; set; } = DateTimeOffset.UtcNow;
     }
-    private sealed record Source(string Where, string Details);
-    // Nothing tells that a site replaced a file by one of the same size at the same address. It is unlikely within a day's
-    // work; after that a retry starts over.
+    // Key: the stem of a video with an id of its own, otherwise empty. Address: a checksum of the complete addresses.
+    private sealed record Finished(string File, long Size, string Key, string Address, string Name, int Place, double Duration, bool SizeKnown);
+    private sealed record Delivered(string Key, string Address, string File, int Place);
+    // By place and id, as some sites give all videos of a post the same id; without an id by the whole address. What is taken
+    // for another video by mistake is there twice, the other way round one would be missing.
+    private static bool SameVideo(Delivered result, Finished file) => file.Key.Length > 0 ? result.Key == file.Key : result.Address == file.Address;
+
+    // After that a retry starts over: the longer ago, the likelier a site replaced a file in a way that cannot be told.
     private static readonly TimeSpan Fresh = TimeSpan.FromHours(12);
 
-    private readonly string directory, output, job;
-    private readonly Notes notes;
+    private readonly string output;
+    private readonly string job;
+    private Notes notes;
     // Files kept from an earlier attempt: whole ones, and beginnings the engine will continue.
     private readonly HashSet<string> whole = [], begun = [];
     private readonly HashSet<string> seen = [], inPieces = [];
-    private bool sourceSeen;
-    // "<title> [<id>]-<job>.mp4", "-<job>-2.mp4" for the second of several videos, "-<job>.f137.mp4" for one track.
-    private readonly Regex names;
+    private Dictionary<string, long>? asideSizes;
+    private Dictionary<string, string>? asideSources;
+    // Announced in this attempt: stem → address.
+    private readonly Dictionary<string, string> announced = [];
+    private VideoSource? current;
+    private string currentAddress = "";
 
-    private WorkFolder(string directory, string output, Notes notes)
+    private WorkFolder(string directory, string output, string job, Notes notes)
     {
-        this.directory = directory;
+        Location = directory;
         this.output = output;
+        this.job = job;
         this.notes = notes;
-        job = Path.GetFileName(directory)[..8];
-        names = new Regex($@"^.*\]-{job}(?:-(?<place>\d{{1,6}}))?(?=\.)", RegexOptions.CultureInvariant);
     }
 
+    public string Location { get; }
     // The file that does not add up: another one than was begun, or not all of it. Null while all is well.
     public string? Mismatch { get; private set; }
-    // The page shows other videos at the places of those saved before, and only their place tells them apart.
-    public bool PageChanged { get; private set; }
-    // The site told what it has, but the engine got nowhere with a file it was to continue.
-    public bool ContinuationFailed => sourceSeen && begun.Any(name => !seen.Contains(name));
+    // Something from an earlier attempt is being used, and the site has told what it has now.
+    public bool BuiltOnEarlier => current is not null && (whole.Count > 0 || begun.Count > 0);
+    public bool Progressed => seen.Count > 0;
+    // Videos of this save that are in the destination, in the page's order.
+    public IReadOnlyList<string> Results => [.. notes.Delivered.OrderBy(result => result.Place).Select(result => result.File)];
+    // How many of the page's videos that is.
+    public int Places => notes.Delivered.DistinctBy(result => result.Place).Count();
+    // So that the engine can pass them over. Not those that only a place on the page names.
+    public IReadOnlyList<string> DeliveredKeys => [.. notes.Delivered.Select(result => result.Key).Where(key => key.Length > 0)];
 
-    // directory exists (DownloadPlan.PrepareWorkDirectory). fromScratch: keep nothing but the list of finished results.
-    // A file that cannot be deleted stops the save: building on it could end in a broken video.
+    // fromScratch: nothing from an earlier attempt is used. It is put aside, and comes back if the site does not answer.
     public static async Task<WorkFolder> OpenAsync(string output, string jobId, bool fromScratch = false)
     {
         var directory = DownloadPlan.WorkDirectory(output, jobId);
-        var earlier = Read(directory);
-        if (earlier is not null && (DateTimeOffset.UtcNow - earlier.Begun).Duration() > Fresh) fromScratch = true;
-        var folder = new WorkFolder(directory, Path.GetFullPath(output), fromScratch ? new Notes { Done = earlier?.Done ?? [], Sources = earlier?.Sources ?? [] } : earlier ?? new Notes());
-        if (earlier is not null) EndEngine(earlier);
+        var notes = Read(directory);
+        if (notes is not null) EndEngine(notes);
+        var folder = new WorkFolder(directory, Path.GetFullPath(output), jobId[..8], notes ?? new Notes());
+        notes = folder.notes;
+        // After a power cut the end of a file can be missing although its size is right.
+        var cutOff = !notes.Ended && notes.EngineStart < (DateTimeOffset.UtcNow - TimeSpan.FromMilliseconds(Environment.TickCount64)).UtcTicks;
+        var stale = cutOff || (DateTimeOffset.UtcNow - notes.Begun).Duration() > Fresh;
+        var aside = Path.Combine(directory, AsideFolder);
+        if (fromScratch && !stale && notes.Sizes.Count > 0)
+        {
+            await DeleteAsync(aside);
+            Directory.CreateDirectory(aside);
+            (folder.asideSizes, folder.asideSources) = (notes.Sizes, notes.Sources);
+            (notes.Sizes, notes.Sources) = ([], []);
+            foreach (var path in Directory.EnumerateFiles(directory).Where(path => Path.GetFileName(path) != NotesFile).ToArray())
+                if (folder.asideSizes.ContainsKey(Whole(Path.GetFileName(path)))) File.Move(path, Path.Combine(aside, Path.GetFileName(path)));
+        }
+        // A delivery that was noted but never happened, as after a crash. A result the user renamed or deleted since stays noted,
+        // unless nothing at all is left of this save.
+        notes.Delivered.RemoveAll(result => !File.Exists(result.File) && notes.Finished.Any(file => SameVideo(result, file) && File.Exists(Path.Combine(directory, file.File))));
+        if (notes.Delivered.All(result => !File.Exists(result.File))) notes.Delivered.Clear();
+        if (stale || fromScratch) (notes.Sizes, notes.Sources, notes.Finished, notes.Begun) = ([], [], [], DateTimeOffset.UtcNow);
         foreach (var path in Directory.EnumerateFileSystemEntries(directory).ToArray())
-            if (fromScratch || !folder.Keep(path)) await DeleteAsync(path);
-        // A result that was never reported is one the engine was still writing. Without notes, as from version 1.0.8, nobody
-        // can tell, and a file in the user's own folder stays.
-        if (earlier is not null) await folder.DeleteUnreportedAsync();
+            if (!(fromScratch && path == aside) && !folder.Keep(path)) await DeleteAsync(path);
         folder.Save();
         return folder;
     }
 
+    private static string Whole(string name) => name.EndsWith(PartEnding, StringComparison.Ordinal) ? name[..^PartEnding.Length] : name;
+
     private static Notes? Read(string directory)
     {
-        try { return JsonSerializer.Deserialize<Notes>(File.ReadAllText(Path.Combine(directory, NotesFile))) is { Sizes: not null, Sources: not null, Done: not null } notes ? notes : null; }
+        try
+        {
+            var notes = JsonSerializer.Deserialize<Notes>(File.ReadAllText(Path.Combine(directory, NotesFile)));
+            return notes is { Sizes: not null, Sources: not null, Finished: not null, Delivered: not null } &&
+                notes.Finished.All(file => file is { File: not null, Key: not null, Address: not null, Name: not null }) &&
+                notes.Delivered.All(file => file is { File: not null, Key: not null, Address: not null }) && notes.Sources.Values.All(source => source is not null) ? notes : null;
+        }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { return null; }
     }
 
@@ -90,7 +133,7 @@ public sealed partial class WorkFolder
     {
         try
         {
-            var file = Path.Combine(directory, NotesFile);
+            var file = Path.Combine(Location, NotesFile);
             File.WriteAllText(file + ".tmp", JsonSerializer.Serialize(notes));
             File.Move(file + ".tmp", file, true);
         }
@@ -100,7 +143,7 @@ public sealed partial class WorkFolder
     // ClipDock may have ended without its engine (on the Mac; see EngineJob). It would go on writing to the same files.
     private static void EndEngine(Notes notes)
     {
-        if (notes.Engine == 0) return;
+        if (notes.Engine == 0 || notes.Ended) return;
         try
         {
             using var engine = Process.GetProcessById(notes.Engine);
@@ -110,15 +153,11 @@ public sealed partial class WorkFolder
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception or AggregateException) { }
     }
-    public void NoteEngine(Process engine)
+    public void EngineStarted(Process engine)
     {
-        try { (notes.Engine, notes.EngineStart) = (engine.Id, engine.StartTime.ToUniversalTime().Ticks); Save(); }
+        try { (notes.Engine, notes.EngineStart, notes.Ended) = (engine.Id, engine.StartTime.ToUniversalTime().Ticks, false); Save(); }
         catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { /* It has ended already. */ }
     }
-
-    private int? PlaceOf(string name) => names.Match(name) is { Success: true } match ? match.Groups["place"].Success ? int.Parse(match.Groups["place"].Value) : 0 : null;
-    // This job's files in the destination, and nobody else's.
-    private IEnumerable<string> Results() => Directory.EnumerateFiles(output, $"*-{job}*").Where(file => PlaceOf(Path.GetFileName(file)) is not null);
 
     private bool Keep(string path)
     {
@@ -126,14 +165,15 @@ public sealed partial class WorkFolder
         if (Directory.Exists(path)) return false;
         if (name == NotesFile) return true;
         var length = new FileInfo(path).Length;
+        if (notes.Finished.Any(file => file.File == name && file.Size == length)) return true;
         if (notes.Sizes.TryGetValue(name, out var size) && size > 0 && length == size) { whole.Add(name); return true; }
         if (!name.EndsWith(PartEnding, StringComparison.Ordinal)) return false;
-        name = name[..^PartEnding.Length];
+        name = Whole(name);
         if (!notes.Sizes.TryGetValue(name, out size) || size <= 0 || length == 0 || length > size) return false;
         if (length == size)
         {
             // Complete, and stopped before it got its name. Asked for the rest, a site answers with an error.
-            var finished = Path.Combine(directory, name);
+            var finished = Path.Combine(Location, name);
             if (File.Exists(finished)) return false;
             File.Move(path, finished);
             whole.Add(name);
@@ -143,35 +183,43 @@ public sealed partial class WorkFolder
         return true;
     }
 
-    // An engine that was just stopped lets go of its files a moment later.
+    // Only ever for something inside the work folder. An engine that was just stopped lets go of its files a moment later. What
+    // cannot be deleted stops the save: building on it could end in a broken video.
     private static async Task DeleteAsync(string path)
     {
         for (var attempt = 1; ; attempt++)
         {
-            try { if (Directory.Exists(path)) Directory.Delete(path, true); else File.Delete(path); return; }
+            try
+            {
+                if (File.Exists(path)) File.Delete(path);
+                // A link is removed itself, never what it leads to.
+                else if (Directory.Exists(path)) Directory.Delete(path, !new DirectoryInfo(path).Attributes.HasFlag(FileAttributes.ReparsePoint));
+                return;
+            }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && attempt < 15) { await Task.Delay(200); }
         }
     }
 
-    // What the engine is about to fetch for the video at this place (1-based; 0 for the only one), before it starts.
-    // False when that is not what the files kept for it are from. byPlaceOnly: the site has no id of its own for a video.
-    public bool AcceptsSource(int place, bool byPlaceOnly, string details, IReadOnlyList<string> addresses)
+    private static string Sum(params IEnumerable<string> parts) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\n', parts))))[..24];
+
+    // The engine is about to fetch this video. False when the files it would find under that name are not from there.
+    public bool AcceptsSource(VideoSource video)
     {
-        sourceSeen = true;
+        (current, currentAddress) = (video, Sum(video.Addresses));
+        // A feed of pages can hold two pages of the same name, and each has a second video.
+        if (!announced.TryAdd(video.Stem, currentAddress) && announced[video.Stem] != currentAddress) return Refuse(video.Stem);
         // Hosts and queries change from visit to visit, and folders can hold keys. The file's name stays; without an id of the
         // video it takes the whole path to tell it.
-        var paths = addresses.Select(address => Uri.TryCreate(address, UriKind.Absolute, out var uri) ? uri.AbsolutePath : address)
-            .Select(path => byPlaceOnly ? path : path[(path.LastIndexOf('/') + 1)..]);
-        static string Sum(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)))[..24];
-        var source = new Source(Sum(string.Join('\n', paths)), Sum(details));
-        if (notes.Sources.TryGetValue(place, out var before) && before != source)
-        {
-            if (byPlaceOnly && before.Where != source.Where && notes.Done.Any(name => PlaceOf(name) == place)) { PageChanged = true; return false; }
-            Mismatch = whole.Concat(begun).FirstOrDefault(name => PlaceOf(name) == place);
-        }
-        notes.Sources[place] = source;
+        var paths = video.Addresses.Select(address => Uri.TryCreate(address, UriKind.Absolute, out var uri) ? uri.AbsolutePath : address)
+            .Select(path => video.ByPlaceOnly ? path : path[(path.LastIndexOf('/') + 1)..]);
+        var source = Sum(paths.Prepend(video.Details));
+        var kept = whole.Concat(begun).FirstOrDefault(name => name.StartsWith(video.Stem + ".", StringComparison.Ordinal));
+        // Nothing would tell that another file is behind the same place by now.
+        var untold = video.ByPlaceOnly && !video.Dated;
+        if (kept is not null && (untold || !notes.Sources.TryGetValue(video.Stem, out var before) || before != source)) return Refuse(kept);
+        notes.Sources[video.Stem] = source;
         Save();
-        return Mismatch is null;
+        return true;
     }
 
     // Takes note of the engine's word about a file. False when the file does not add up; the attempt is worthless then.
@@ -196,19 +244,106 @@ public sealed partial class WorkFolder
     }
     private bool Refuse(string name) { Mismatch = name; return false; }
 
-    public void NoteResult(string path)
+    // The engine has finished the video it announced last, as this file in the work folder.
+    public void EngineFinished(string path)
     {
-        if (notes.Done.Add(Path.GetFileName(path))) Save();
+        var file = Path.Combine(Location, Path.GetFileName(path));
+        if (Mismatch is not null || !File.Exists(file)) return;
+        if (current is null || !Path.GetFileName(file).StartsWith(current.Stem + ".", StringComparison.Ordinal)) { Refuse(Path.GetFileName(file)); return; }
+        // Its size was told, and all of it came; or it came in pieces, which the engine counts itself.
+        var tracks = notes.Sizes.Where(entry => entry.Key.StartsWith(current.Stem + ".", StringComparison.Ordinal)).ToArray();
+        var told = tracks.Length > 0 && tracks.All(entry => entry.Value > 0 || inPieces.Contains(entry.Key));
+        var name = DownloadPlan.ResultName(current.Title, current.Id, job, current.Place, Path.GetExtension(file), output);
+        notes.Finished.RemoveAll(other => other.File == Path.GetFileName(file));
+        notes.Finished.Add(new(Path.GetFileName(file), new FileInfo(file).Length, current.ByPlaceOnly ? "" : current.Stem, currentAddress, name, current.Place, current.Duration, told));
+        Save();
     }
 
-    // Once the engine has ended: what it left unfinished in the destination, and what it made of a file that did not add up.
-    public async Task CleanUpAsync()
+    // Once the engine has ended: checks each finished video and moves it to the destination. False when one is no video or not
+    // all of one. It is fetched anew then; the others are delivered.
+    // check: file, whether its size was told and all of it came, and the length the site told; see MediaCheck.
+    public async Task<bool> DeliverAsync(Func<string, bool, double, Task<bool>> check)
     {
-        if (Mismatch is not null && PlaceOf(Mismatch) is { } place && notes.Done.RemoveWhere(name => PlaceOf(name) == place) > 0) Save();
-        await DeleteUnreportedAsync();
+        notes.Ended = true;
+        Save();
+        var good = true;
+        foreach (var file in notes.Finished.ToArray())
+        {
+            var path = Path.Combine(Location, file.File);
+            if (File.Exists(path))
+            {
+                if (!await check(path, file.SizeKnown, file.Duration))
+                {
+                    good = Refuse(file.File);
+                    foreach (var name in notes.Sizes.Keys.Where(name => name.StartsWith(Path.GetFileNameWithoutExtension(file.File) + ".", StringComparison.Ordinal)).ToArray()) notes.Sizes.Remove(name);
+                }
+                // Already there: a video without an id of its own is fetched again by a retry, maybe from another address.
+                else if (!notes.Delivered.Any(result => SameVideo(result, file)) && !await IsDeliveredAsync(path, file.Place)) await MoveAsync(path, file);
+                else await DeleteAsync(path);
+            }
+            notes.Finished.Remove(file);
+            Save();
+        }
+        return good;
     }
-    private async Task DeleteUnreportedAsync()
+
+    // The very same file from the same place on the page.
+    private async Task<bool> IsDeliveredAsync(string path, int place)
     {
-        foreach (var file in Results().Where(file => !notes.Done.Contains(Path.GetFileName(file))).ToArray()) await DeleteAsync(file);
+        foreach (var other in notes.Delivered.Where(result => result.Place == place))
+            if (await SameContentsAsync(path, other.File)) return true;
+        return false;
+    }
+    private static async Task<bool> SameContentsAsync(string path, string other)
+    {
+        try
+        {
+            if (!File.Exists(other) || new FileInfo(other).Length != new FileInfo(path).Length) return false;
+            await using var one = File.OpenRead(path);
+            await using var two = File.OpenRead(other);
+            return Convert.ToHexString(await SHA256.HashDataAsync(one)) == Convert.ToHexString(await SHA256.HashDataAsync(two));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
+    }
+
+    private async Task MoveAsync(string path, Finished file)
+    {
+        for (int copy = 1, attempt = 1; ;)
+        {
+            var target = Path.Combine(output, copy == 1 ? file.Name : $"{Path.GetFileNameWithoutExtension(file.Name)} ({copy}){Path.GetExtension(file.Name)}");
+            var delivered = new Delivered(file.Key, file.Address, target, file.Place);
+            // Delivered before ClipDock ended without a word and lost its notes.
+            if (await SameContentsAsync(path, target)) { notes.Delivered.Add(delivered); await DeleteAsync(path); return; }
+            if (File.Exists(target) || Directory.Exists(target)) { copy++; continue; }
+            // Noted first, so that a crash right after the move does not make a retry fetch it again.
+            notes.Delivered.Add(delivered);
+            Save();
+            try { File.Move(path, target, overwrite: false); return; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                notes.Delivered.Remove(delivered);
+                Save();
+                // Somebody else took the name in the meantime, or a virus scanner is still reading the new file.
+                if (File.Exists(target) || Directory.Exists(target)) continue;
+                if (attempt++ >= 15) throw;
+                await Task.Delay(200);
+            }
+        }
+    }
+
+    // Ends an attempt that started from scratch: the earlier files are gone for good once the site sent something new, and come
+    // back when it did not.
+    public async Task SettleAsync()
+    {
+        if (asideSizes is null) return;
+        var aside = Path.Combine(Location, AsideFolder);
+        if (!Progressed)
+        {
+            foreach (var path in Directory.EnumerateFiles(aside).ToArray()) File.Move(path, Path.Combine(Location, Path.GetFileName(path)), true);
+            (notes.Sizes, notes.Sources) = (asideSizes, asideSources!);
+            Save();
+        }
+        await DeleteAsync(aside);
+        asideSizes = null;
     }
 }

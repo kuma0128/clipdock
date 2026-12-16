@@ -8,16 +8,13 @@ internal sealed class WorkFolderTrial : IDisposable
     public string Work => DownloadPlan.WorkDirectory(Output, Job);
     public WorkFolderTrial() => DownloadPlan.PrepareWorkDirectory(Output, Job);
 
-    // "J" is the job's number as it appears in file names.
-    public string Name(string name) => name.Replace("J", Job[..8], StringComparison.Ordinal);
     public WorkFolder Open(bool fromScratch = false) => WorkFolder.OpenAsync(Output, Job, fromScratch).GetAwaiter().GetResult();
-    public void Put(string name, int length) => File.WriteAllBytes(Path.Combine(Work, Name(name)), new byte[length]);
-    public void PutResult(string name) => File.WriteAllText(Path.Combine(Output, Name(name)), name);
+    public void Put(string name, int length, byte content = 0) => File.WriteAllBytes(Path.Combine(Work, name), [.. Enumerable.Repeat(content, length)]);
+    public string Notes { get => File.ReadAllText(Path.Combine(Work, "clipdock.json")); set => File.WriteAllText(Path.Combine(Work, "clipdock.json"), value); }
+    public VideoSource Video(string stem, string address = "https://example.com/v.mp4") => new("Title", stem, 0, stem, false, true, "22", [address], 0);
     public bool Says(WorkFolder folder, string file, long total, bool pieces = false, bool finished = false) =>
-        folder.Accepts(new DownloadProgress(0, 0, null, finished, Path.Combine("temp", Name(file)), total, pieces));
-
+        folder.Accepts(new DownloadProgress(0, 0, null, finished, file, total, pieces));
     public string Left() => string.Join(" ", Directory.GetFileSystemEntries(Work).Where(path => Path.GetFileName(path) != "clipdock.json")
-        .Select(path => Path.GetFileName(path).Replace(Job[..8], "J") + ":" + (File.Exists(path) ? new FileInfo(path).Length : -1)).Order(StringComparer.Ordinal));
-    public string Results() => string.Join(" | ", Directory.GetFiles(Output).Select(path => Path.GetFileName(path).Replace(Job[..8], "J")).Order(StringComparer.Ordinal));
+        .Select(path => Path.GetFileName(path) + ":" + (File.Exists(path) ? new FileInfo(path).Length : -1)).Order(StringComparer.Ordinal));
     public void Dispose() { if (Directory.Exists(Output)) Directory.Delete(Output, true); }
 }
