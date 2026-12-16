@@ -37,6 +37,17 @@ public sealed record DownloadRequest
         // The limit can fall inside a surrogate pair (emoji and the like); do not keep half of it.
         return clean.Length > 0 && char.IsHighSurrogate(clean[^1]) ? clean[..^1] : clean;
     }
+    // The URLs in what was pasted or typed: one, several separated by spaces, or the link inside shared text ("title https://…").
+    // An address without its scheme is completed with https. Text without any URL comes back as it is, to be refused with a reason.
+    public static string[] UrlsFrom(string? text)
+    {
+        var value = (text ?? "").Trim();
+        var parts = value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        var links = parts.Where(part => part.StartsWith("http", StringComparison.OrdinalIgnoreCase) && IsWebUrl(part)).Distinct().ToArray();
+        if (links.Length > 0) return links;
+        var bare = parts.Length == 1 && !value.Contains(':') && !value.Contains('\\') && value.Split('/', '?', '#')[0] is var host && host.Contains('.') && !host.Contains('@');
+        return [bare && IsWebUrl("https://" + value) ? "https://" + value : value];
+    }
     public static bool IsWebUrl(string? value) => value is { Length: > 0 and <= 16384 } && !value.Any(char.IsControl) &&
         Uri.TryCreate(value, UriKind.Absolute, out var uri) && uri.Scheme is "https" or "http" && uri.Host.Length > 0 && uri.UserInfo.Length == 0;
 

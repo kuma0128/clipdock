@@ -49,6 +49,24 @@ public sealed class DownloadLibrary
         return item;
     }
 
+    // Adds every URL in what was typed or pasted, the first one to be saved first. Returns the URLs that were not added
+    // and the first reason, or "" and null when all were.
+    public string AddAll(string? text, DownloadRequest choices, string outputDirectory, out string? problem)
+    {
+        problem = null;
+        var refused = new List<string>();
+        foreach (var url in DownloadRequest.UrlsFrom(text))
+        {
+            string? reason = null;
+            try { if (Add(choices with { Url = url, PageUrl = url }, outputDirectory) is null) reason = Localization.Text("この動画はすでにダウンロード一覧にあります。"); }
+            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException) { reason = ex.Message; }
+            if (reason is null) continue;
+            refused.Add(url);
+            problem ??= reason;
+        }
+        return string.Join(' ', refused);
+    }
+
     // Queues a failed, cancelled or interrupted item again with the current login choice.
     // Retrying is a new queue insertion: the item moves to the top, behind work already waiting, and stays
     // inside the saved history window. A retry that goes ahead speaks for itself in the list; refusal says why one

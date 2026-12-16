@@ -247,19 +247,6 @@ public partial class MainWindow : Window
     private void Login_Click(object? sender, RoutedEventArgs e) => browserSession.Show((UrlInput.Text ?? "").Trim() is { Length: > 0 } url ? url : library.Jobs.FirstOrDefault()?.Request.Url,
         () => library.HasUnfinished, url => { UrlInput.Text = url; Activate(); CloseSettings(); UrlInput.Focus(); });
 
-    // Returns false, with the reason under the URL, when the URL is already being saved.
-    private bool Add(DownloadRequest source)
-    {
-        if (shuttingDown) throw new InvalidOperationException(ClipDock.Core.Localization.Text("終了処理中です。アプリを開き直してから保存してください。"));
-        if (library.Add(source, outputDirectory) is null)
-        {
-            ShowUrlMessage(ClipDock.Core.Localization.Text("この動画はすでにダウンロード一覧にあります。"));
-            return false;
-        }
-        SaveState(); RefreshSummary(); StartQueue();
-        return true;
-    }
-
     // Problems with the URL show under it until the URL is edited; a note (error: false) is shown in gray.
     private void ShowUrlMessage(string? message, bool error = true)
     {
@@ -390,9 +377,12 @@ public partial class MainWindow : Window
     private void UrlInput_KeyDown(object? sender, KeyEventArgs e) { if (e.Key == Key.Enter) { AddUrl(); e.Handled = true; } }
     private void AddUrl()
     {
-        var url = (UrlInput.Text ?? "").Trim();
-        try { if (Add(new DownloadRequest { Url = url, PageUrl = url, Quality = Quality, Format = Format, UseLogin = UseLogin })) UrlInput.Text = ""; }
-        catch (Exception ex) { ShowUrlMessage(ex.Message); }
+        if (shuttingDown) { ShowUrlMessage(ClipDock.Core.Localization.Text("終了処理中です。アプリを開き直してから保存してください。")); return; }
+        var refused = library.AddAll(UrlInput.Text, new DownloadRequest { Quality = Quality, Format = Format, UseLogin = UseLogin }, outputDirectory, out var problem);
+        // What was not added stays in the field, with the reason under it.
+        UrlInput.Text = refused;
+        ShowUrlMessage(problem);
+        SaveState(); RefreshSummary(); StartQueue();
     }
 
     private static DownloadItem? ItemOf(object? sender) => (sender as Control)?.DataContext as DownloadItem;

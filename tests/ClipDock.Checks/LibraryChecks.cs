@@ -32,6 +32,28 @@ internal static class LibraryChecks
             Assert(library.Jobs[0].Request.Url != "https://example.com/over");
         });
 
+        check("the URL field takes shared text, addresses without a scheme and several URLs, and keeps what it refuses", () =>
+        {
+            foreach (var (text, urls) in new (string, string[])[]
+            {
+                ("  https://example.com/v?a=1#t ", ["https://example.com/v?a=1#t"]),
+                ("海辺の朝 https://youtu.be/abc?si=x", ["https://youtu.be/abc?si=x"]),
+                ("https://example.com/1 https://example.com/2\r\nhttps://example.com/1", ["https://example.com/1", "https://example.com/2"]),
+                ("www.youtube.com/watch?v=abc", ["https://www.youtube.com/watch?v=abc"]), ("HTTPS://EXAMPLE.COM/V", ["HTTPS://EXAMPLE.COM/V"]),
+                // Nothing that is not clearly an address becomes one.
+                ("", [""]), ("two words", ["two words"]), ("video", ["video"]), ("user@example.com", ["user@example.com"]), ("file:///C:/a.mp4", ["file:///C:/a.mp4"]),
+                ("javascript:alert(1.5)", ["javascript:alert(1.5)"]), ("C:\\videos\\a.mp4", ["C:\\videos\\a.mp4"])
+            })
+                Assert(DownloadRequest.UrlsFrom(text).SequenceEqual(urls), text);
+            var library = new DownloadLibrary();
+            Assert(library.AddAll("https://example.com/1 https://www.youtube.com/ https://example.com/2", Request(""), output, out var problem) == "https://www.youtube.com/");
+            Assert(problem!.Contains("YouTubeの動画ページ") && library.Jobs.Select(j => j.Request.Url).SequenceEqual(["https://example.com/2", "https://example.com/1"]));
+            Assert(library.Jobs.All(j => j.Request.PageUrl == j.Request.Url && j.Request.Quality == "1080"));
+            Assert(library.AddAll("example.com/3", Request(""), output, out problem) == "" && problem is null && library.Jobs[0].Request.Url == "https://example.com/3");
+            Assert(library.AddAll("https://example.com/3", Request(""), output, out problem) == "https://example.com/3" && problem == "この動画はすでにダウンロード一覧にあります。");
+            Assert(library.AddAll("", Request(""), output, out problem) == "" && problem!.Contains("http または https"));
+        });
+
         check("retry moves the item to the top with the current login choice and refuses duplicates", () =>
         {
             var library = new DownloadLibrary();

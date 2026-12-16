@@ -66,7 +66,7 @@
           <TextBlock Text="{DynamicResource LECA6649EF41ACECC}" Style="{StaticResource SectionTitle}" />
           <Grid Margin="0,12,0,0">
             <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-            <TextBox x:Name="UrlInput" MinHeight="40" KeyDown="UrlInput_KeyDown" AutomationProperties.Name="{DynamicResource L81857751E8B7405A}" />
+            <TextBox x:Name="UrlInput" MinHeight="40" KeyDown="UrlInput_KeyDown" DataObject.Pasting="UrlInput_Pasting" AutomationProperties.Name="{DynamicResource L81857751E8B7405A}" />
             <TextBlock Text="{DynamicResource L1C79DDCBC8E263E2}" Foreground="{DynamicResource Faint}" Margin="13,0,12,0" VerticalAlignment="Center" IsHitTestVisible="False" TextTrimming="CharacterEllipsis">
               <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed" /><Style.Triggers><DataTrigger Binding="{Binding Text, ElementName=UrlInput}" Value=""><Setter Property="Visibility" Value="Visible" /></DataTrigger></Style.Triggers></Style></TextBlock.Style>
             </TextBlock>

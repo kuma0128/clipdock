@@ -243,18 +243,6 @@ public partial class MainWindow : Window
         ShowUrlInput();
         UrlInput.SelectAll();
     }
-    // Returns false, with the reason under the URL, when the URL is already being saved.
-    private bool Add(DownloadRequest source)
-    {
-        if (shuttingDown) throw new InvalidOperationException(ClipDock.Core.Localization.Text("終了処理中です。アプリを開き直してから保存してください。"));
-        if (library.Add(source, outputDirectory) is null)
-        {
-            ShowUrlMessage(ClipDock.Core.Localization.Text("この動画はすでにダウンロード一覧にあります。"));
-            return false;
-        }
-        SaveState(); RefreshSummary(); StartQueue();
-        return true;
-    }
 
     // Problems with the URL show under it until the URL is edited; a note (error: false) is shown in gray.
     private void ShowUrlMessage(string? message, bool error = true)
@@ -401,8 +389,18 @@ public partial class MainWindow : Window
     private void UrlInput_KeyDown(object sender, KeyEventArgs e) { if (e.Key == Key.Enter) { AddUrl(); e.Handled = true; } }
     private void AddUrl()
     {
-        try { if (Add(new DownloadRequest { Url = UrlInput.Text.Trim(), PageUrl = UrlInput.Text.Trim(), Quality = Quality, Format = Format, UseLogin = UseLoginBox.IsChecked == true })) UrlInput.Clear(); }
-        catch (Exception ex) { ShowUrlMessage(ex.Message); }
+        if (shuttingDown) { ShowUrlMessage(Localization.Text("終了処理中です。アプリを開き直してから保存してください。")); return; }
+        var refused = library.AddAll(UrlInput.Text, new DownloadRequest { Quality = Quality, Format = Format, UseLogin = UseLoginBox.IsChecked == true }, outputDirectory, out var problem);
+        // What was not added stays in the field, with the reason under it.
+        UrlInput.Text = refused;
+        ShowUrlMessage(problem);
+        SaveState(); RefreshSummary(); StartQueue();
+    }
+    // The field has one line: a pasted list of URLs keeps all of them instead of the first.
+    private void UrlInput_Pasting(object sender, DataObjectPastingEventArgs e)
+    {
+        if (e.SourceDataObject.GetData(DataFormats.UnicodeText) is string text && text.Trim().Contains('\n'))
+            e.DataObject = new DataObject(DataFormats.UnicodeText, string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)));
     }
 
     private void Cancel_Click(object sender, RoutedEventArgs e)
