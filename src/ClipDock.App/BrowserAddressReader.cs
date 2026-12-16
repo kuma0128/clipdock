@@ -19,7 +19,17 @@ internal sealed class BrowserAddressReader
     };
     private int reading;
 
+    // The first question makes a browser prepare its controls for other programs, which on a slow PC takes longer than the
+    // limit below. The second one finds them ready. An address that is being edited is not asked for again.
     internal async Task<BrowserAddressResult> ReadAsync(nint window, CancellationToken cancellationToken)
+    {
+        var result = await ReadOnceAsync(window, cancellationToken);
+        if (result.Url is not null || result.Message != ManualMessage) return result;
+        for (var i = 0; i < 20 && Volatile.Read(ref reading) != 0; i++) await Task.Delay(100, CancellationToken.None);
+        return cancellationToken.IsCancellationRequested ? result : await ReadOnceAsync(window, cancellationToken);
+    }
+
+    private async Task<BrowserAddressResult> ReadOnceAsync(nint window, CancellationToken cancellationToken)
     {
         var attempt = new BrowserCaptureDiagnostics();
         if (Interlocked.CompareExchange(ref reading, 1, 0) != 0)

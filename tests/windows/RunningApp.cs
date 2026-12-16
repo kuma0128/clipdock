@@ -42,6 +42,8 @@ internal static class RunningApp
     private static int Main()
     {
         if (!Environment.GetCommandLineArgs().Contains("--data-dir")) throw new InvalidOperationException("Pass --data-dir <folder>: this check must not use the real settings.");
+        // Why an address could not be read, without any address; shown with a failure.
+        Environment.SetEnvironmentVariable("CLIPDOCK_BROWSER_DIAGNOSTICS", "1");
         var app = new App();
         app.InitializeComponent();
         app.Startup += (_, _) => app.Dispatcher.InvokeAsync(async () =>
@@ -110,7 +112,7 @@ internal static class RunningApp
             var imported = url.Replace("http://", "https://", StringComparison.Ordinal);
             input.Clear();
             ((Button)tab().Content).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-            Check($"{name} ({language}): pressing it imports the page", await Until(() => input.Text == imported, 8), $"got \"{input.Text}\"");
+            Check($"{name} ({language}): pressing it imports the page", await Until(() => input.Text == imported, 15), $"got \"{input.Text}\", {Reads()}");
 
             // With the main window closed to the notification area, the import opens it again.
             main.Hide();
@@ -118,7 +120,7 @@ internal static class RunningApp
             await Bring(browser);
             await Until(() => tab().IsVisible, 5);
             ((Button)tab().Content).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-            Check($"{name} ({language}): an import opens a hidden ClipDock", await Until(() => input.Text == imported && main.IsVisible, 8));
+            Check($"{name} ({language}): an import opens a hidden ClipDock", await Until(() => input.Text == imported && main.IsVisible, 15), Reads());
 
             await Bring(browser);
             await Until(() => tab().IsVisible, 5);
@@ -210,6 +212,12 @@ internal static class RunningApp
         File.WriteAllText((string)Field("updateMarker")!, "99.0.0");
         Call("ReportFinishedUpdate");
         Check("a failed update is not started again by itself", !(bool)Call("TryApplyUpdate", false)! && Field("updateFile") is not null);
+    }
+
+    private static string Reads()
+    {
+        var log = Path.Combine(AppPaths.Data, "browser-diagnostic.log");
+        return File.Exists(log) ? string.Join(" | ", File.ReadAllLines(log).TakeLast(3)) : "no read was tried";
     }
 
     private static async Task ServeAsync(HttpListener site)
