@@ -177,6 +177,30 @@ internal static class ToolInstallerChecks
             Assert(new FileInfo(partial).Length == 40);
         });
 
+        Async("trouble with one source does not keep the other components from being updated", async () =>
+        {
+            foreach (var broken in new[] { "denoland/deno", "yt-dlp/FFmpeg-Builds" })
+                foreach (var cause in new Action<Fixture>[]
+                {
+                    fixture => fixture.OnRequest = url => { if (url.AbsolutePath.Contains(broken) && url.Host == "api.github.com") throw new HttpRequestException("gone"); },
+                    fixture => fixture.OnRequest = url => { if (url.AbsolutePath.Contains(broken) && url.Host != "api.github.com") throw new HttpRequestException("gone"); },
+                    fixture => fixture.Releases[broken].MissingDigest = true
+                })
+                {
+                    using var fixture = new Fixture();
+                    await fixture.InstallAsync();
+                    string Installed(string name) => File.ReadAllText(Path.Combine(fixture.Destination, name));
+                    var old = broken == "denoland/deno" ? "deno.exe" : "ffmpeg.exe"; var other = broken == "denoland/deno" ? "ffmpeg.exe" : "deno.exe";
+                    foreach (var release in fixture.Releases.Values) release.Update("second");
+                    cause(fixture);
+                    try { await fixture.InstallAsync(31); throw new Exception("the trouble was not reported"); } catch (Exception ex) when (ex is IOException or HttpRequestException) { }
+                    Assert(ToolInstaller.IsReady(fixture.Destination) && Installed("yt-dlp.exe").Contains("second") && Installed(other).Contains("second") && Installed(old).Contains("first"), broken);
+                    fixture.OnRequest = null; fixture.Releases[broken].MissingDigest = false;
+                    await fixture.InstallAsync(31);
+                    Assert(Installed(old).Contains("second"));
+                }
+        });
+
         Async("a partial download that does not match is discarded, not built upon", async () =>
         {
             using var fixture = new Fixture();

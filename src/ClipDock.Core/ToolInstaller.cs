@@ -73,20 +73,29 @@ public static class ToolInstaller
             TryDelete(stale);
         RecoverBackup(destination);
         var installed = ReadInstalled(destination);
-        var plans = new List<(Component Component, InstalledComponent Release, bool Reuse)>();
-        // FFmpeg that is only due for its monthly refresh and works as it is.
-        InstalledComponent? postponed = null;
+        // What is in place and intact, by component; null for one that is missing or damaged.
+        var current = new List<InstalledComponent?>();
         foreach (var component in Components)
         {
-            progress?.Report(ClipDock.Core.Localization.Format($"{component.Repository} の配布情報を取得しています…"));
-            var release = await ReadReleaseAsync(component, client, ct);
             var previous = installed.Where(v => v.Repository == component.Repository && v.Asset == component.Asset).ToArray();
-            var intact = previous.Length == 1 && previous[0].Tag == release.Tag && await VerifyInstalledAsync(destination, component, previous[0].Files, ct);
-            var reusable = intact && (release.Sha256.Equals(previous[0].Sha256, StringComparison.OrdinalIgnoreCase) || component.Keeps(previous[0], now));
-            if (intact && !reusable && component.KeepFor is not null) postponed = previous[0];
+            current.Add(previous.Length == 1 && await VerifyInstalledAsync(destination, component, previous[0].Files, ct) ? previous[0] : null);
+        }
+        var working = current.All(component => component is not null);
+        // The components come from different places. Trouble with one of them must not keep the others, above all yt-dlp, from
+        // being updated; it is reported at the end, so that the next check comes soon.
+        Exception? trouble = null;
+        var plans = new List<(Component Component, InstalledComponent Release, bool Reuse)>();
+        foreach (var (component, index) in Components.Select((component, index) => (component, index)))
+        {
+            progress?.Report(ClipDock.Core.Localization.Format($"{component.Repository} の配布情報を取得しています…"));
+            InstalledComponent release;
+            try { release = await ReadReleaseAsync(component, client, ct); }
+            catch (Exception ex) when (working && IsTrouble(ex)) { trouble ??= ex; plans.Add((component, current[index]!, true)); continue; }
+            var reusable = current[index] is { } previous && previous.Tag == release.Tag &&
+                (release.Sha256.Equals(previous.Sha256, StringComparison.OrdinalIgnoreCase) || component.Keeps(previous, now));
             if (reusable)
             {
-                release = previous[0];
+                release = current[index]!;
                 progress?.Report(ClipDock.Core.Localization.Format($"{component.Asset} は最新版です。"));
             }
             plans.Add((component, release, reusable));
@@ -98,21 +107,31 @@ public static class ToolInstaller
                 try { File.Delete(file); } catch (IOException) { } catch (UnauthorizedAccessException) { }
         if (plans.All(plan => plan.Reuse))
         {
+            if (trouble is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(trouble).Throw();
             CleanUp();
             progress?.Report(ClipDock.Core.Localization.Text("ダウンロードエンジンは最新版です。再ダウンロードは不要です。"));
             return;
         }
 
-        // yt-dlp is what a save may be waiting for, and small. It is put in place before the 200 MB of FFmpeg are fetched, so
-        // that a slow line or a save that cannot wait does not leave the old one for another time.
-        if (postponed is not null && plans.Any(plan => !plan.Reuse && plan.Component.KeepFor is null))
+        // A working engine is updated one component at a time, the 200 MB of FFmpeg last: a slow line, or a save that cannot
+        // wait, does not leave the old yt-dlp for another time. One that does not work yet is put in place all at once.
+        if (working)
         {
-            var placed = await ReplaceAsync([.. plans.Select(plan => plan.Component.KeepFor is null ? plan : (plan.Component, postponed, true))]);
-            plans = [.. plans.Select((plan, index) => plan.Component.KeepFor is null ? (plan.Component, placed[index], true) : plan)];
+            foreach (var index in Enumerable.Range(0, plans.Count).Where(index => !plans[index].Reuse).OrderBy(index => plans[index].Component.KeepFor is not null).ToArray())
+                try
+                {
+                    var placed = await ReplaceAsync([.. plans.Select((plan, other) => other == index ? plan : (plan.Component, current[other]!, true))]);
+                    current[index] = placed[index];
+                }
+                catch (Exception ex) when (IsTrouble(ex)) { trouble ??= ex; }
+            if (trouble is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(trouble).Throw();
         }
-        await ReplaceAsync(plans);
+        else await ReplaceAsync(plans);
         CleanUp();
         progress?.Report(ClipDock.Core.Localization.Text("ダウンロードエンジンの準備ができました。"));
+
+        // Not a request to stop, which ends everything.
+        bool IsTrouble(Exception ex) => !ct.IsCancellationRequested && ex is IOException or HttpRequestException or OperationCanceledException or UnauthorizedAccessException or InvalidDataException or InvalidOperationException;
 
         async Task<List<InstalledComponent>> ReplaceAsync(List<(Component Component, InstalledComponent Release, bool Reuse)> parts)
         {
