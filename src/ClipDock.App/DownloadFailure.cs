@@ -22,7 +22,7 @@ public static partial class DownloadFailure
         ("短い間にアクセスが集中したため、サイトに制限されています。時間をおいて再試行してください。", ["HTTP Error 429", "Too Many Requests", "rate-limit", "rate limit"]),
         ("サイトに接続を拒否されました。時間をおいて再試行してください。ログインが必要なサイトなら、「ログイン」からサインインしてください。", ["HTTP Error 403", "IP address is blocked"]),
         ("動画が見つかりません。削除や非公開になっていないか、ブラウザーでページを開いて確認してください。",
-            ["HTTP Error 404", "HTTP Error 410", "video is unavailable", "Video unavailable", "has been removed", "no longer available", "been terminated", "does not exist"]),
+            ["HTTP Error 404", "HTTP Error 410", ": Not found", "video is unavailable", "Video unavailable", "has been removed", "no longer available", "been terminated", "does not exist"]),
         ("このページからの保存には対応していません。動画そのもののページのURLか確認してください。", ["Unsupported URL"]),
         ("サイトに接続できませんでした。インターネット接続とURLを確認して、再試行してください。",
             ["getaddrinfo failed", "Failed to resolve", "timed out", "Connection refused", "Connection reset", "Connection aborted", "Network is unreachable", "RemoteDisconnected", "TransportError", "HTTP Error 5"]),

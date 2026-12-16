@@ -281,6 +281,8 @@ Check("a failed save says what to do in the display language, above the engine's
         ("お住まいの地域からは", "ERROR: [youtube] a: Video unavailable. The uploader has not made this video available in your country", "ERROR: [youtube] a: Video unavailable. The uploader has not made this video available in your country"),
         ("動画が見つかりません。", "ERROR: [youtube] a: This video is unavailable", "ERROR: [youtube] a: This video is unavailable"),
         ("動画が見つかりません。", "ERROR: [vimeo] 1: Unable to download webpage: HTTP Error 404: Not Found (caused by <HTTPError 404: Not Found>)", "ERROR: [vimeo] 1: Unable to download webpage: HTTP Error 404: Not Found"),
+        ("動画が見つかりません。", "ERROR: [dailymotion] x1: Not found.", "ERROR: [dailymotion] x1: Not found."),
+        ("ログインが必要な動画です。", "ERROR: [vimeo] 1: The web client only works when logged-in. Use --cookies, --cookies-from-browser, --username and --password, --netrc-cmd, or --netrc (vimeo) to provide account credentials.", "ERROR: [vimeo] 1: The web client only works when logged-in."),
         ("サイトに接続を拒否されました。", "ERROR: [generic] a: Unable to download webpage: HTTP Error 403: Forbidden (caused by <HTTPError 403: Forbidden>)", "ERROR: [generic] a: Unable to download webpage: HTTP Error 403: Forbidden"),
         ("サイトに接続を拒否されました。", "ERROR: [TikTok] 1: Your IP address is blocked from accessing this post", "ERROR: [TikTok] 1: Your IP address is blocked from accessing this post"),
         ("短い間にアクセスが集中した", "ERROR: [generic] a: Unable to download webpage: HTTP Error 429: Too Many Requests", "ERROR: [generic] a: Unable to download webpage: HTTP Error 429: Too Many Requests"),
