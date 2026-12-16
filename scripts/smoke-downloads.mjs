@@ -19,6 +19,11 @@ ffmpeg(["-i", path.join(fixture, "sample.mp4"), "-c:v", "libvpx-vp9", "-threads"
 ffmpeg(["-i", path.join(fixture, "sample.mp4"), "-c", "copy", "-hls_time", "1", "-hls_list_size", "0", path.join(fixture, "sample.m3u8")]);
 ffmpeg(["-i", path.join(fixture, "sample.mp4"), "-map", "0:v:0", "-map", "0:a:0", "-c", "copy", "-f", "dash", "-seg_duration", "1", "-adaptation_sets", "id=0,streams=v id=1,streams=a", path.join(fixture, "sample.mpd")]);
 
+for (const name of ["clip1.mp4", "clip2.mp4", "clip3.mp4"]) fs.copyFileSync(path.join(fixture, "sample.mp4"), path.join(fixture, name));
+const page = (title, files) => `<!doctype html><title>${title}</title>${files.map(file => `<video src="${file}"></video>`).join("")}`;
+fs.writeFileSync(path.join(fixture, "several.html"), page("Three clips", ["clip1.mp4", "clip2.mp4", "clip3.mp4"]));
+fs.writeFileSync(path.join(fixture, "partly.html"), page("Two of three", ["clip1.mp4", "gone.mp4", "clip3.mp4"]));
+
 const active = new Map(); let maxConcurrentJobs = 0;
 const server = http.createServer((req, res) => {
   const parts = new URL(req.url, "http://localhost").pathname.split("/").filter(Boolean);
@@ -27,7 +32,7 @@ const server = http.createServer((req, res) => {
     res.writeHead(404); res.end("Not found"); return;
   }
   const data = fs.readFileSync(path.join(fixture, name));
-  const mime = name.endsWith(".mpd") ? "application/dash+xml" : name.endsWith(".m3u8") ? "application/vnd.apple.mpegurl" : name.endsWith(".ts") ? "video/mp2t" : name.endsWith(".webm") ? "video/webm" : "video/mp4";
+  const mime = name.endsWith(".mpd") ? "application/dash+xml" : name.endsWith(".m3u8") ? "application/vnd.apple.mpegurl" : name.endsWith(".ts") ? "video/mp2t" : name.endsWith(".webm") ? "video/webm" : name.endsWith(".html") ? "text/html; charset=utf-8" : "video/mp4";
   const range = req.headers.range?.match(/^bytes=(\d+)-(\d*)$/);
   let offset = range ? Number(range[1]) : 0;
   const end = range?.[2] ? Math.min(Number(range[2]), data.length - 1) : data.length - 1;

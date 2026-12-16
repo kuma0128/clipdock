@@ -15,10 +15,14 @@ public static partial class DownloadEngine
         Func<DownloadRequest, CancellationToken, Task<SessionCookieFile?>>? sessionProvider = null)
     {
         var errors = new Queue<string>();
-        string? resultPath = null;
+        var results = new List<string>();
         Action? finish = null;
         SessionCookieFile? session = null;
+        var titled = false;
         var progressTracker = new DownloadProgressTracker();
+        // The videos of a page are saved one by one: say how many are there already, as a retry only fetches the others.
+        string Partly() => results.Count == 0 || progressTracker.Entries == 1 ? "" :
+            "\n" + ClipDock.Core.Localization.Format($"{progressTracker.Entries} 本のうち {results.Count} 本は保存しました。再試行すると残りを保存します。");
         try
         {
             dispatch(() => { item.State = "downloading"; item.Detail = ClipDock.Core.Localization.Text("動画情報を解析しています…"); });
@@ -47,23 +51,31 @@ public static partial class DownloadEngine
                     if (progress is not null)
                     {
                         progress = progressTracker.Apply(progress);
+                        var position = progressTracker.Entries > 1 ? $"{progressTracker.Entry}/{progressTracker.Entries}  ·  " : "";
                         dispatch(() =>
                         {
                             item.Percent = progress.Percent;
                             item.State = progress.Finished ? "converting" : "downloading";
-                            item.Detail = progress.Finished ? ClipDock.Core.Localization.Text("結合・変換を処理中です。完了までお待ちください…") :
+                            item.Detail = position + (progress.Finished ? ClipDock.Core.Localization.Text("結合・変換を処理中です。完了までお待ちください…") :
                                 $"{progress.Percent:0.0}%  ·  {progress.BytesPerSecond / 1024 / 1024:0.0} MB/s" +
-                                (progress.SecondsRemaining is > 0 ? ClipDock.Core.Localization.Format($"  ·  残り約 {TimeSpan.FromSeconds(Math.Min(progress.SecondsRemaining.Value, 8640000)):hh\\:mm\\:ss}") : "");
+                                (progress.SecondsRemaining is > 0 ? ClipDock.Core.Localization.Format($"  ·  残り約 {TimeSpan.FromSeconds(Math.Min(progress.SecondsRemaining.Value, 8640000)):hh\\:mm\\:ss}") : ""));
                         });
                     }
+                    else if (line.StartsWith("CLIPDOCK_ENTRY ", StringComparison.Ordinal)) progressTracker.StartEntry(line[15..]);
                     else if (line.StartsWith("CLIPDOCK_PARTS ", StringComparison.Ordinal)) progressTracker.SetParts(line[15..]);
                     else if (line.StartsWith("CLIPDOCK_TITLE ", StringComparison.Ordinal))
                     {
-                        try { var title = JsonSerializer.Deserialize<string>(line[15..]); if (!string.IsNullOrWhiteSpace(title)) dispatch(() => item.Title = DownloadRequest.CleanText(title, 250)); } catch (JsonException) { }
+                        // Several videos of one page go by the page's title, or the first video's when it has none.
+                        try
+                        {
+                            var title = progressTracker.Entries == 1 || progressTracker.EntriesTitle.Length == 0 ? JsonSerializer.Deserialize<string>(line[15..]) : progressTracker.EntriesTitle;
+                            if (!titled && !string.IsNullOrWhiteSpace(title)) { titled = true; dispatch(() => item.Title = DownloadRequest.CleanText(title, 250)); }
+                        }
+                        catch (JsonException) { }
                     }
                     else if (line.StartsWith("CLIPDOCK_FILE ", StringComparison.Ordinal))
                     {
-                        try { resultPath = JsonSerializer.Deserialize<string>(line[14..]); } catch (JsonException) { }
+                        try { if (JsonSerializer.Deserialize<string>(line[14..]) is { } path && !results.Contains(path)) results.Add(path); } catch (JsonException) { }
                     }
                     else return false;
                     return true;
@@ -90,14 +102,15 @@ public static partial class DownloadEngine
             await process.WaitForExitAsync(CancellationToken.None);
             await Task.WhenAll(stdout, stderr);
             ct.ThrowIfCancellationRequested();
+            results.RemoveAll(path => !DownloadPlan.IsOutputFile(path, item.OutputDirectory, request.Format) || !File.Exists(path));
             if (process.ExitCode != 0) throw new IOException(errors.Count > 0 ? string.Join("\n", errors) : ClipDock.Core.Localization.Text("動画を取得できませんでした。URLを確認して、再試行してください。"));
-            if (resultPath is null || !DownloadPlan.IsOutputFile(resultPath, item.OutputDirectory, request.Format) || !File.Exists(resultPath))
+            if (results.Count == 0)
                 throw new IOException(ClipDock.Core.Localization.Text("このURLから保存できる動画が見つかりませんでした。動画そのもののページのURLを入力してください。"));
-            finish = () => { item.FilePath = resultPath; item.Percent = 100; item.State = "completed"; item.Detail = Path.GetFileName(resultPath); };
+            finish = () => { item.FilePath = results[0]; item.FileCount = results.Count; item.Percent = 100; item.State = "completed"; item.Detail = Path.GetFileName(results[0]); };
             try { DownloadPlan.CleanWorkDirectory(item.OutputDirectory, item.Id); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         }
         catch (OperationCanceledException) { finish = () => { item.State = "cancelled"; item.Detail = ClipDock.Core.Localization.Text("中断しました。再試行すると取得済みの断片から再開を試みます。"); }; }
-        catch (Exception ex) { var message = session?.Redact(ex.Message) ?? ex.Message; finish = () => { item.State = "failed"; item.Detail = DownloadFailure.Describe(item.Request.Url, message); }; }
+        catch (Exception ex) { var message = session?.Redact(ex.Message) ?? ex.Message; finish = () => { item.State = "failed"; item.Detail = DownloadFailure.Describe(item.Request.Url, message) + Partly(); }; }
         finally
         {
             var cleanupFailed = false;

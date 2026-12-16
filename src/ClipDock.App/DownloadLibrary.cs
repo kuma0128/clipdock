@@ -142,6 +142,7 @@ public sealed class DownloadLibrary
             {
                 Id = item.Id, Request = request, CreatedAt = item.CreatedAt, OutputDirectory = item.OutputDirectory, Title = item.Title ?? "",
                 State = terminal ? item.State : "interrupted", FilePath = item.FilePath ?? "", Percent = item.State == "completed" ? 100 : 0,
+                FileCount = Math.Clamp(item.FileCount, 1, DownloadPlan.MaxEntries),
                 Detail = item.State == "failed" ? DownloadFailure.Describe(request.Url, item.Detail) : terminal ? item.Detail ?? ""
                     : Localization.Text("前回の終了で中断しました。再試行するか、URLを入力し直してください。")
             };
@@ -153,7 +154,7 @@ public sealed class DownloadLibrary
     public List<SavedDownload> Snapshot() => DownloadHistory.Snapshot(Jobs, closing);
 
     // The number beside 「保存したファイル」.
-    public int CompletedCount => Jobs.Count(j => j.IsCompleted);
+    public int CompletedCount => Jobs.Where(j => j.IsCompleted).Sum(j => j.FileCount);
 
     // The notification area's (menu bar's) tooltip while something is being saved.
     public string QueueText() => Localization.Format($"保存中 {Jobs.Count(j => j.IsBusy)} 件  ·  待機 {Jobs.Count(j => j.State == "queued")} 件");

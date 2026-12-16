@@ -16,6 +16,7 @@ public sealed class DownloadItem : INotifyPropertyChanged
     private string detail = ClipDock.Core.Localization.Text("順番を待っています");
     private string filePath = "";
     private double percent;
+    private int fileCount = 1;
     public string Title { get => title; set => Set(ref title, value); }
     public string State
     {
@@ -31,6 +32,8 @@ public sealed class DownloadItem : INotifyPropertyChanged
     public string Detail { get => detail; set => Set(ref detail, value); }
     public string FilePath { get => filePath; set => Set(ref filePath, value); }
     public double Percent { get => percent; set => Set(ref percent, value); }
+    // More than one when the page held several videos; FilePath is the first of them.
+    public int FileCount { get => fileCount; set { if (Set(ref fileCount, value)) Notify(nameof(Meta)); } }
     public bool CanCancel => State is "queued" or "downloading" or "converting";
     public bool CanRetry => State is "failed" or "cancelled" or "interrupted";
     public bool IsCompleted => State == "completed";
@@ -41,7 +44,7 @@ public sealed class DownloadItem : INotifyPropertyChanged
     public bool IsFailed => State == "failed";
     public bool IsAudio => Request.Format == "mp3";
     public string FormatLabel => Request.Format == "mp3" ? "MP3" : "MP4";
-    public string Meta => $"{(Uri.TryCreate(Request.PageUrl, UriKind.Absolute, out var page) ? page.Host : "")}   ·   {(Request.Format == "mp3" ? ClipDock.Core.Localization.Text("音声のみ") : Request.Quality == "best" ? ClipDock.Core.Localization.Text("最高画質") : Request.Quality + ClipDock.Core.Localization.Text("p 以下"))}   ·   {CreatedAt:MM/dd HH:mm}";
+    public string Meta => $"{(Uri.TryCreate(Request.PageUrl, UriKind.Absolute, out var page) ? page.Host : "")}   ·   {(Request.Format == "mp3" ? ClipDock.Core.Localization.Text("音声のみ") : Request.Quality == "best" ? ClipDock.Core.Localization.Text("最高画質") : Request.Quality + ClipDock.Core.Localization.Text("p 以下"))}   ·   {CreatedAt:MM/dd HH:mm}{(FileCount > 1 ? "   ·   " + ClipDock.Core.Localization.Format($"{FileCount} 本") : "")}";
     public string StateLabel => State switch
     {
         "queued" => ClipDock.Core.Localization.Text("待機中"), "downloading" => ClipDock.Core.Localization.Text("ダウンロード中"), "converting" => ClipDock.Core.Localization.Format($"{FormatLabel}を仕上げています"),
@@ -55,10 +58,10 @@ public sealed class DownloadItem : INotifyPropertyChanged
         Notify(property);
         return true;
     }
-    public SavedDownload Save() => new(Id, Request, CreatedAt, OutputDirectory, Title, State, FilePath, Detail);
+    public SavedDownload Save() => new(Id, Request, CreatedAt, OutputDirectory, Title, State, FilePath, Detail, FileCount);
 }
 
-public sealed record SavedDownload(string Id, DownloadRequest Request, DateTimeOffset CreatedAt, string OutputDirectory, string Title, string State, string FilePath, string Detail);
+public sealed record SavedDownload(string Id, DownloadRequest Request, DateTimeOffset CreatedAt, string OutputDirectory, string Title, string State, string FilePath, string Detail, int FileCount = 1);
 
 public static class DownloadHistory
 {

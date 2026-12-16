@@ -347,6 +347,30 @@ Check("separate video and audio keep one increasing progress bar until the compl
     Assert(audio.Percent == 95 && audio.Finished);
     Assert(tracker.Apply(new(10, 100, 2, false, "audio")).Percent == 95);
 });
+Check("several videos of one page share one rising progress bar", () =>
+{
+    var tracker = new DownloadProgressTracker();
+    Assert(tracker is { Entry: 1, Entries: 1 });
+    var shown = new List<double>();
+    for (var entry = 1; entry <= 2; entry++)
+    {
+        tracker.StartEntry($"{{\"playlist_index\": {entry}, \"n_entries\": 2, \"playlist_title\": \"A post\"}}"); tracker.SetParts("[\"137\",\"140\"]");
+        Assert(tracker.Entry == entry && tracker.Entries == 2 && tracker.EntriesTitle == "A post");
+        foreach (var part in new[] { "video", "audio" })
+        {
+            var half = tracker.Apply(new(50, 100, 7, false, part));
+            Assert(!half.Finished && half.SecondsRemaining == 7);
+            shown.Add(half.Percent);
+            var done = tracker.Apply(new(100, 100, 0, true, part));
+            Assert(done.Finished == (part == "audio") && done.SecondsRemaining is null);
+            shown.Add(done.Percent);
+        }
+    }
+    Assert(shown.SequenceEqual([11.875, 23.75, 35.625, 47.5, 59.375, 71.25, 83.125, 95]), string.Join(", ", shown));
+    // One video reports no list at all; anything unreadable leaves the position as it was.
+    foreach (var json in new[] { "{}", "{\"playlist_index\":null,\"n_entries\":null}" }) { tracker.StartEntry(json); Assert(tracker is { Entry: 1, Entries: 1, EntriesTitle: "" }); }
+    foreach (var json in new[] { "[]", "{bad" }) { tracker.StartEntry(json); Assert(tracker is { Entry: 1, Entries: 1 }); }
+});
 // Engine arguments and output checks use one absolute folder that is valid on every OS.
 var videos = Rooted("videos");
 Check("CLI uses discrete arguments and URL terminator, ignores external configs", () =>
@@ -357,6 +381,7 @@ Check("CLI uses discrete arguments and URL terminator, ignores external configs"
     Assert(start.RedirectStandardInput && start.RedirectStandardOutput && start.RedirectStandardError);
     Assert(start.ArgumentList[^2] == "--" && start.ArgumentList[^1] == url);
     Assert(start.ArgumentList.Contains("--ignore-config") && start.ArgumentList.Contains("--no-playlist"));
+    Assert(start.ArgumentList[start.ArgumentList.IndexOf("--playlist-end") + 1] == "20");
     Assert(start.ArgumentList.Contains("bv*[height<=?1080]+ba/b[height<=?1080]"));
     Assert(start.ArgumentList.Contains("--recode-video") && start.ArgumentList.Contains("--abort-on-unavailable-fragments"));
     Assert(!start.ArgumentList.Contains("--cookies") && !start.ArgumentList.Contains("--cookies-from-browser"));

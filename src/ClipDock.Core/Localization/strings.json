@@ -963,5 +963,15 @@
     "Could not read the video's details. A change on the site can cause this. Reopen ClipDock to check for an engine update.",
     "无法读取视频信息，可能是网站发生了变化。重新打开 ClipDock 会检查引擎更新。",
     "No se pudieron leer los datos del vídeo. Puede deberse a un cambio en el sitio. Abre de nuevo ClipDock para buscar una actualización del motor."
+  ],
+  "{0} 本": [
+    "{0} videos",
+    "{0} 个视频",
+    "{0} vídeos"
+  ],
+  "{0} 本のうち {1} 本は保存しました。再試行すると残りを保存します。": [
+    "{1} of {0} videos were saved. Retry to save the rest.",
+    "{0} 个视频中已保存 {1} 个。重试即可保存其余视频。",
+    "Se guardaron {1} de {0} vídeos. Reinténtalo para guardar el resto."
   ]
 }

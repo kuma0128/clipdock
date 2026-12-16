@@ -47,6 +47,17 @@ internal static class DownloadSmokeChecks
                 throw new Exception("Temporary component files were left alongside completed downloads.");
             Console.WriteLine("PASS separate video/audio have one increasing progress bar and only final files are placed in the save folder");
 
+            var several = Job("/several/several.html"); var partly = Job("/partly/partly.html");
+            await Task.WhenAll(Enqueue(several).Completion, Enqueue(partly).Completion).WaitAsync(TimeSpan.FromSeconds(60));
+            if (several.State != "completed" || several.FileCount != 3 || several.Title != "Three clips" || !File.Exists(several.FilePath))
+                throw new Exception($"Several videos of one page: {several.State}, {several.FileCount} files, {several.Title}: {several.Detail}");
+            if (partly.State != "failed" || !partly.Detail.Contains("3 本のうち 2 本")) throw new Exception($"A missing video among several: {partly.State}: {partly.Detail}");
+            // A retry keeps what is there and reports it again with the rest.
+            several.State = "queued"; several.FileCount = 1;
+            await Enqueue(several).Completion.WaitAsync(TimeSpan.FromSeconds(60));
+            if (several.State != "completed" || several.FileCount != 3) throw new Exception($"Saving again: {several.State}, {several.FileCount} files: {several.Detail}");
+            Console.WriteLine("PASS several videos of one page are saved as one item, and a missing one is reported");
+
             var cancelled = Job("/slow-cancel/sample.mp4"); var other = Job("/d/sample.mp4");
             var cancelledOperation = Enqueue(cancelled); var otherOperation = Enqueue(other);
             await Until(() => cancelled.Percent > 0 && cancelled.State == "downloading");

@@ -8,6 +8,9 @@ public static class DownloadPlan
 {
     // yt-dlp's default order (lang,quality,res,fps,hdr:12,vcodec,…,acodec,…) with only the codec preferences changed.
     public const string FormatSort = "lang,quality,res,fps,hdr:12,vcodec:h264,acodec:aac";
+    // A post can hold several videos, up to 20 on Instagram, and they are saved together. A channel or a list of hundreds is
+    // not what a video page's URL asks for; it ends here instead of filling the disk.
+    public const int MaxEntries = 20;
 
     public static ProcessStartInfo Create(DownloadRequest input, string tools, string output, string jobId, string? cookieFile = null)
     {
@@ -21,12 +24,13 @@ public static class DownloadPlan
             RedirectStandardError = true, StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8
         };
         var quality = request.Quality == "best" ? "" : $"[height<=?{request.Quality}]";
-        string[] args = ["--ignore-config", "--no-playlist", "--no-colors", "--newline", "--progress", "--no-simulate",
+        string[] args = ["--ignore-config", "--no-playlist", "--playlist-end", MaxEntries.ToString(System.Globalization.CultureInfo.InvariantCulture), "--no-colors", "--newline", "--progress", "--no-simulate",
             "--encoding", "utf-8", "--windows-filenames", "--trim-filenames", "160", "--no-overwrites",
             "--socket-timeout", "30", "--retries", "3", "--fragment-retries", "3", "--abort-on-unavailable-fragments",
             "--ffmpeg-location", tools, "--js-runtimes", "deno:" + Path.Combine(tools, AppPaths.Executable("deno")),
             "--paths", Path.GetFullPath(output), "--paths", "temp:" + WorkDirectory(output, jobId), "--output", $"%(title).100B [%(id).50B]-{jobId[..8]}.%(ext)s",
             "--progress-template", "download:CLIPDOCK_PROGRESS %(progress)j",
+            "--print", "before_dl:CLIPDOCK_ENTRY %(.{playlist_index,n_entries,playlist_title})j",
             "--print", "before_dl:CLIPDOCK_TITLE %(title)j", "--print", "before_dl:CLIPDOCK_PARTS %(requested_formats.:.format_id)j",
             "--print", "after_move:CLIPDOCK_FILE %(filepath)j"];
         foreach (var arg in args) start.ArgumentList.Add(arg);
@@ -120,6 +124,26 @@ public sealed class DownloadProgressTracker
     private bool lastFinished;
     private double highest;
 
+    // The video being saved and how many the page holds; a page with one video is 1 of 1.
+    public int Entry { get; private set; } = 1;
+    public int Entries { get; private set; } = 1;
+    public string EntriesTitle { get; private set; } = "";
+
+    public void StartEntry(string json)
+    {
+        try
+        {
+            using var value = JsonDocument.Parse(json);
+            if (value.RootElement.ValueKind != JsonValueKind.Object) return;
+            int Number(string key) => value.RootElement.TryGetProperty(key, out var p) && p.ValueKind == JsonValueKind.Number && p.TryGetInt32(out var n) ? n : 1;
+            Entry = Math.Clamp(Number("playlist_index"), 1, 1000);
+            Entries = Math.Clamp(Number("n_entries"), Entry, 1000);
+            EntriesTitle = value.RootElement.TryGetProperty("playlist_title", out var title) && title.ValueKind == JsonValueKind.String ? title.GetString()! : "";
+            finished.Clear(); partCount = 1; unnamedPart = 0; lastFinished = false;
+        }
+        catch (JsonException) { }
+    }
+
     public void SetParts(string json)
     {
         try
@@ -134,9 +158,10 @@ public sealed class DownloadProgressTracker
         if (!progress.Finished && lastFinished && progress.FileName.Length == 0) unnamedPart++;
         var key = progress.FileName.Length > 0 ? progress.FileName : unnamedPart.ToString();
         if (progress.Finished) finished.Add(key);
-        var fraction = finished.Count + (finished.Contains(key) ? 0 : progress.Percent / 100);
-        highest = Math.Max(highest, Math.Clamp(fraction / partCount * 95, 0, 95));
+        var fraction = Math.Clamp((finished.Count + (finished.Contains(key) ? 0 : progress.Percent / 100)) / partCount, 0, 1);
+        highest = Math.Max(highest, Math.Clamp((Entry - 1 + fraction) / Entries * 95, 0, 95));
         lastFinished = progress.Finished;
-        return progress with { Percent = highest, Finished = finished.Count >= partCount, SecondsRemaining = null };
+        // The time left is the engine's for the file it is fetching: the picture first, then the much smaller sound.
+        return progress with { Percent = highest, Finished = finished.Count >= partCount, SecondsRemaining = progress.Finished ? null : progress.SecondsRemaining };
     }
 }
