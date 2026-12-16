@@ -167,8 +167,8 @@ jobs:
         run: ./scripts/build.ps1 -Zip
       - name: Check light and dark mode on the open Windows app
         run: dotnet run --file tests/windows/Appearance.cs -- --data-dir "${{ runner.temp }}\clipdock-appearance"
-      - name: Check the browser tab on the runner's Chrome and Edge
-        run: dotnet run --file tests/windows/BrowserTab.cs -- --data-dir "${{ runner.temp }}\clipdock-browser-tab"
+      - name: Check the running app, with its browser tab on the runner's Chrome and Edge
+        run: dotnet run --file tests/windows/RunningApp.cs -- --data-dir "${{ runner.temp }}\clipdock-running-app"
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: Windows-appearance

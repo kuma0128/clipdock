@@ -19,9 +19,10 @@ using Localization = ClipDock.Core.Localization;
 
 // The running app with the installed Chrome and Edge: the save tab is on the browser without pointing at it, importing
 // works in every display language, and the app's own update waits and recovers as it should. A browser that renames its
-// address bar (Chrome 159 did) fails here. Brings windows to the front for about a minute; changes nothing outside
+// address bar (Chrome 159 did) fails here. The notification icon and the question about unfinished work are used as a
+// person in a hurry would. --without-browsers leaves out what needs the foreground. Brings windows to the front for about a minute; changes nothing outside
 // --data-dir and a temporary folder.
-internal static class BrowserTab
+internal static class RunningApp
 {
     private delegate bool WindowCallback(nint window, nint parameter);
     [DllImport("user32.dll")] private static extern bool EnumWindows(WindowCallback callback, nint parameter);
@@ -30,6 +31,8 @@ internal static class BrowserTab
     [DllImport("user32.dll")] private static extern nint GetForegroundWindow();
     [DllImport("user32.dll")] private static extern bool SetForegroundWindow(nint window);
     [DllImport("user32.dll")] private static extern void keybd_event(byte key, byte scan, uint flags, nint extra);
+    [DllImport("user32.dll", EntryPoint = "SendMessageW")] private static extern nint SendMessage(nint window, uint message, nint wParam, nint lParam);
+    [DllImport("user32.dll", EntryPoint = "RegisterWindowMessageW", CharSet = CharSet.Unicode)] private static extern uint RegisterWindowMessage(string name);
     [DllImport("user32.dll")] private static extern bool SetCursorPos(int x, int y);
 
     private const string PageTitle = "ClipDock tab check";
@@ -61,6 +64,8 @@ internal static class BrowserTab
         SetCursorPos(5, 5); // Away from every tab: it has to show without the pointer.
         try
         {
+            await CheckLifetimeAsync(main);
+            if (Environment.GetCommandLineArgs().Contains("--without-browsers")) { await CheckUpdateAsync(main); return; }
             var programs = new[] { Environment.SpecialFolder.ProgramFiles, Environment.SpecialFolder.ProgramFilesX86 }.Select(Environment.GetFolderPath).ToArray();
             string? Find(string path) => programs.Select(folder => Path.Combine(folder, path)).FirstOrDefault(File.Exists);
             var browsers = new[] { ("Chrome", Find(@"Google\Chrome\Application\chrome.exe")), ("Edge", Find(@"Microsoft\Edge\Application\msedge.exe")) };
@@ -125,10 +130,49 @@ internal static class BrowserTab
         finally { try { process.Kill(true); } catch (InvalidOperationException) { } }
     }
 
+    private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
+
+    private static async Task CheckLifetimeAsync(MainWindow main)
+    {
+        object? Field(string name) => typeof(MainWindow).GetField(name, Private)!.GetValue(main);
+        object? Call(string name) => typeof(MainWindow).GetMethod(name, Private)!.Invoke(main, []);
+        var tray = Field("trayIcon")!;
+        bool IconShown() => (bool)tray.GetType().GetProperty("IsVisible", Private)!.GetValue(tray)!;
+        Check("the notification icon is there", await Until(IconShown, 70));
+        // What Explorer sends after a restart, and Windows when the main display's scaling changes.
+        var icon = ((System.Windows.Interop.HwndSource)tray.GetType().GetField("window", Private)!.GetValue(tray)!).Handle;
+        SendMessage(icon, RegisterWindowMessage("TaskbarCreated"), 0, 0);
+        Check("it is still there after the display's scaling changed", IconShown());
+        main.Close();
+        Check("closing the window hides it", !main.IsVisible);
+
+        ((CancellationTokenSource?)Field("installCancellation"))?.Cancel();
+        await Until(() => !(bool)Field("installing")!, 30);
+        var library = (DownloadLibrary)Field("library")!;
+        var item = library.Add(new DownloadRequest { Url = "https://example.com/waiting.mp4" }, Path.GetTempPath())!;
+        Call("RequestExit");
+        Check("quitting with unfinished work asks first", await Until(() => Field("quitQuestion") is Window { IsVisible: true }, 5) && main.IsVisible);
+        var question = (Window)Field("quitQuestion")!;
+        Call("ShowFromTray");
+        Call("RequestExit");
+        main.Close();
+        await Task.Delay(500);
+        Check("the icon, a second Quit and the close button leave the one question open",
+            ReferenceEquals(Field("quitQuestion"), question) && Application.Current.Windows.OfType<ConfirmDialog>().Count() == 1);
+        question.Close();
+        await Until(() => Field("quitQuestion") is null, 5);
+        main.Close();
+        await Task.Delay(500);
+        Check("after going on, the close button hides the window again", !main.IsVisible && !(bool)Field("shuttingDown")! && item.CanCancel);
+        library.Cancel(item);
+        library.Remove(item);
+        Call("ShowFromTray");
+        Check("and the icon opens it", main.IsVisible);
+    }
+
     // ClipDock's own update with a stand-in installer that cannot start.
     private static async Task CheckUpdateAsync(MainWindow main)
     {
-        const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
         object? Field(string name) => typeof(MainWindow).GetField(name, Private)!.GetValue(main);
         object? Call(string name, params object[] arguments) => typeof(MainWindow).GetMethod(name, Private)!.Invoke(main, arguments);
         // The engine's first download only delays this.

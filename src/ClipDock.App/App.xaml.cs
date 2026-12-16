@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Media;
 using ClipDock.Core;
 using Microsoft.Win32;
+using Localization = ClipDock.Core.Localization;
 
 namespace ClipDock.App;
 
@@ -23,8 +24,20 @@ public partial class App : Application
         var user = System.Security.Principal.WindowsIdentity.GetCurrent().User!.Value;
         if (dataIndex >= 0)
             user += "-" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(AppPaths.Data)))[..16];
-        activation = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\ClipDock-activate-" + user);
-        instance = new Mutex(true, @"Local\ClipDock-" + user, out var first);
+        // For a message before the window, which reads the settings itself, exists.
+        Localization.Initialize(System.IO.Path.Combine(AppPaths.Data, "settings.json"), [System.Globalization.CultureInfo.CurrentUICulture.Name]);
+        bool first;
+        try
+        {
+            activation = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\ClipDock-activate-" + user);
+            instance = new Mutex(true, @"Local\ClipDock-" + user, out first);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            // A copy with administrator rights is running; it cannot be reached from here.
+            if (!background) ShowError(Localization.Text("ClipDockは管理者として起動しています。通知領域のアイコンから開くか、終了してから起動し直してください。"));
+            Shutdown(); return;
+        }
         if (!first)
         {
             if (!background)
@@ -39,13 +52,23 @@ public partial class App : Application
         ApplySystemPalette();
         DispatcherUnhandledException += (_, args) =>
         {
-            MessageBox.Show(args.Exception.Message, "ClipDock", MessageBoxButton.OK, MessageBoxImage.Error);
+            ShowError(args.Exception.Message);
             args.Handled = true;
         };
         ShutdownMode = ShutdownMode.OnMainWindowClose;
-        MainWindow = new MainWindow(activation);
-        if (!background) MainWindow.Show();
+        try
+        {
+            MainWindow = new MainWindow(activation);
+            if (!background) MainWindow.Show();
+        }
+        catch (Exception ex)
+        {
+            // Going on without a window would keep every later launch from opening one.
+            ShowError(Localization.Text("ClipDockを起動できませんでした: ") + ex.Message);
+            Shutdown(1);
+        }
     }
+    private static void ShowError(string message) => MessageBox.Show(message, "ClipDock", MessageBoxButton.OK, MessageBoxImage.Error);
     private void OnUserPreferenceChanged(object sender, UserPreferenceChangedEventArgs e) =>
         Dispatcher.InvokeAsync(ApplySystemPalette);
 

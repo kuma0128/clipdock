@@ -105,8 +105,10 @@ internal sealed class TrayIcon : IDisposable
         }
         else if (message == TaskbarCreated)
         {
-            // Explorer restarted and forgot every icon.
+            // Explorer restarted and forgot every icon. Windows says the same when the main display's scaling changes, with
+            // the icon still there; adding it again would fail then, so it is taken away first.
             IsVisible = false;
+            Update(NIM_DELETE, 0);
             if (!Add()) { attempts = 0; retry.Start(); }
         }
         return 0;

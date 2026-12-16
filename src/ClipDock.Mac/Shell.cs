@@ -20,6 +20,8 @@ internal static class Shell
             $"/select,\"{Path.GetFullPath(file)}\"") { UseShellExecute = false })?.Dispose();
     }
 
+    internal static void OpenLater(string target) => Start("/bin/sh", "-c", "sleep 1; exec /usr/bin/open \"$0\"", target);
+
     private static void Start(string program, params string[] arguments)
     {
         var start = new ProcessStartInfo(program) { UseShellExecute = false };

@@ -40,6 +40,7 @@ public partial class MainWindow : Window
     private string? messageText;
     private bool trayNoticeShown;
     private bool exitRequested;
+    private bool askingToQuit;
     private bool changingLoginItem;
     private bool statusRead;
     // Launch checks the engine for updates. ClipDock can then wait in the menu bar for days,
@@ -161,6 +162,8 @@ public partial class MainWindow : Window
     private void RequestExit()
     {
         if (shuttingDown) return;
+        // The question is open already: show it again instead of asking twice.
+        if (askingToQuit) { ShowFromMenuBar(); return; }
         exitRequested = true;
         // A question about unfinished work is asked over the window, so bring it back first.
         if (installing && !updatingQuietly || library.HasUnfinished) ShowFromMenuBar();
@@ -620,11 +623,16 @@ public partial class MainWindow : Window
             return;
         }
         e.Cancel = true;
-        if (shuttingDown) return;
+        if (shuttingDown || askingToQuit) return;
         // The engine download can take many minutes on a slow line; it is cancellable like any other work.
         var question = installing ? ClipDock.Core.Localization.Text("エンジンの準備を中止して終了しますか？\n終了しない場合、準備はメニューバーで続きます。")
             : ClipDock.Core.Localization.Text("ダウンロードを中断して終了しますか？\n終了しない場合、保存はメニューバーで続きます。");
-        if (hasWork && !await ConfirmDialog.ShowAsync(this, "ClipDock", question, ClipDock.Core.Localization.Text("終了する"), ClipDock.Core.Localization.Text("続ける"))) return;
+        if (hasWork)
+        {
+            askingToQuit = true;
+            try { if (!await ConfirmDialog.ShowAsync(this, "ClipDock", question, ClipDock.Core.Localization.Text("終了する"), ClipDock.Core.Localization.Text("続ける"))) return; }
+            finally { askingToQuit = false; }
+        }
         shuttingDown = true;
         engineTimer.Stop();
         installCancellation?.Cancel();

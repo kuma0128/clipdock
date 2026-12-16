@@ -81,6 +81,7 @@ macOS版も、取り扱う情報・目的・通信先はWindows版と同じで�
 | `~/Library/LaunchAgents/app.clipdock.ClipDock.plist` | ログイン時にメニューバーで起動するための `ClipDock.app` 内の実行ファイルのパス。「ログイン時に開く」をOFFにすると削除します。アプリをゴミ箱へ移しても残るため、不要なら削除してください |
 | `~/Library/Application Support/ClipDock/updates` | 自動アップデート用にダウンロードしたディスクイメージ。SHA-256を確認できたものだけを残し、更新後に削除します。更新の記録 `update-installing.txt` と `update-install.log` は同じ階層に置きます |
 | `~/Library/Application Support/ClipDock/instance.lock` | ClipDockを二重に起動しないための空のファイル。内容はありません |
+| `~/Library/Application Support/ClipDock/instance.txt` | 起動中の `ClipDock.app` の場所。別の場所のClipDockを開いたときに、起動中のほうを前面に出すために使います |
 | `~/Library/Application Support/ClipDock/history.dat` | Windows版と同じ内容の保存履歴（最大300件）。macOSにはDPAPIがないため暗号化していません。フォルダーとファイルのアクセス権を現在のユーザーに限定します |
 | アプリ専用のWebKitデータ（`~/Library/WebKit/app.clipdock.ClipDock` など） | 専用ログイン画面のCookie、サイトの保存データ、閲覧データ。macOSのWebKitが管理します。Safariや他のブラウザーとは共有しません |
 | `~/Library/Application Support/ClipDock/sessions` | 保存処理中の一時Cookieファイル。暗号化されていません。フォルダーのアクセス権を現在のユーザーに限定します |

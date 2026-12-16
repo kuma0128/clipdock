@@ -105,6 +105,19 @@ fi
 [ "$(stat -f %Lp "$work/data-$language")" = "700" ] && [ "$(stat -f %Lp "$work/data-$language/history.dat")" = "600" ] && [ "$(stat -f %Lp "$work/data-$language/settings.json")" = "600" ]
 pass "settings and history are readable by the current user only ($language)"
 done
+# A second copy from another folder, as opened from the disk image, leaves the running one alone.
+cp -R "$app" "$work/Second ClipDock.app"
+"$binary" --data-dir "$work/data-two" --background > "$logs/first-copy.log" 2>&1 &
+first=$!
+for _ in $(seq 1 60); do [ -s "$work/data-two/instance.txt" ] && break; sleep 0.5; done
+sleep 2
+"$work/Second ClipDock.app/Contents/MacOS/ClipDock" --data-dir "$work/data-two" > "$logs/second-copy.log" 2>&1 &
+second=$!
+for _ in $(seq 1 40); do kill -0 "$second" 2>/dev/null || break; sleep 0.5; done
+if kill -0 "$second" 2>/dev/null; then kill "$second" "$first"; echo "FAIL a second copy runs beside the first" >&2; exit 1; fi
+kill -0 "$first" 2>/dev/null || { echo "FAIL the running copy ended with the second" >&2; cat "$logs/first-copy.log" >&2; exit 1; }
+kill "$first"; wait "$first" 2>/dev/null || true
+pass "a copy opened from another folder hands over to the one that runs"
 [ "$(cat "$real_agent" 2>/dev/null || true)" = "$real_before" ]
 pass "runs with --data-dir left ~/Library/LaunchAgents unchanged"
 # Where WebKit keeps the app's sign-in session (recorded for the privacy documentation).

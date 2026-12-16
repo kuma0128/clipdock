@@ -36,6 +36,7 @@ public partial class MainWindow : Window
     private bool startAtLogin = true;
     private bool trayNoticeShown;
     private bool exitRequested;
+    private ConfirmDialog? quitQuestion;
     private bool sessionEnding;
     private bool changingStartup;
     // Launch checks the engine for updates. ClipDock can then wait in the notification area for days,
@@ -140,7 +141,8 @@ public partial class MainWindow : Window
         if (shuttingDown) return;
         Show();
         if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
-        Activate();
+        // A question over the window is what needs an answer first.
+        if (quitQuestion is { } question) question.Activate(); else Activate();
     }
     private void HideToTray()
     {
@@ -156,6 +158,7 @@ public partial class MainWindow : Window
     private void RequestExit()
     {
         if (shuttingDown) return;
+        if (quitQuestion is not null) { ShowFromTray(); return; }
         exitRequested = true;
         // A question about unfinished work is asked over the window, so bring it back first.
         if (installing && !updatingQuietly || library.HasUnfinished) ShowFromTray();
@@ -601,7 +604,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception) { ShowAlert(ClipDock.Core.Localization.Text("履歴を保存できませんでした: ") + ex.Message); return false; }
     }
-    private async void OnClosing(object? sender, CancelEventArgs e)
+    private void OnClosing(object? sender, CancelEventArgs e)
     {
         if (allowClose || sessionEnding) return;
         // The close button hides the window; downloads and the daily engine check go on in the notification area.
@@ -613,12 +616,26 @@ public partial class MainWindow : Window
         var hasWork = installing && !updatingQuietly || library.HasUnfinished;
         if (!hasWork && !installing && library.ActiveOperations == 0) { activationTimer.Stop(); engineTimer.Stop(); SaveState(); return; }
         e.Cancel = true;
-        if (shuttingDown) return;
+        if (shuttingDown || quitQuestion is not null) return;
+        // Asked once this event is over. Until then the window can be neither shown nor closed, which a click on the
+        // notification icon or a second launch would do.
+        _ = Dispatcher.InvokeAsync(() => QuitAsync(tray));
+    }
+
+    private async Task QuitAsync(bool tray)
+    {
+        if (shuttingDown || quitQuestion is not null) return;
         // The engine download can take many minutes on a slow line; it is cancellable like any other work.
+        var hasWork = installing && !updatingQuietly || library.HasUnfinished;
         var question = installing
             ? Localization.Text(tray ? "エンジンの準備を中止して終了しますか？\n終了しない場合、準備は通知領域で続きます。" : "エンジンの準備を中止して終了しますか？\n続ける場合は、このウィンドウを最小化してください。")
             : Localization.Text(tray ? "ダウンロードを中断して終了しますか？\n終了しない場合、保存は通知領域で続きます。" : "ダウンロードを中断して終了しますか？\n続ける場合は、このウィンドウを最小化してください。");
-        if (hasWork && new ConfirmDialog(this, "ClipDock", question, Localization.Text("終了する"), Localization.Text("続ける")).ShowDialog() != true) return;
+        if (hasWork)
+        {
+            quitQuestion = new ConfirmDialog(this, "ClipDock", question, Localization.Text("終了する"), Localization.Text("続ける"));
+            try { if (quitQuestion.ShowDialog() != true) return; }
+            finally { quitQuestion = null; }
+        }
         shuttingDown = true;
         browserOverlay.Enabled = false;
         activationTimer.Stop();

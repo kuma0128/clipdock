@@ -21,8 +21,10 @@ internal static class Program
         App.StartHidden = args.Contains(LoginItem.BackgroundArgument);
         HistoryFile.PrepareDataDirectory();
         App.InstanceLock = InstanceLock();
-        // Opened at login while ClipDock already runs (opened by hand, or by another login item): that copy carries on.
-        if (App.StartHidden && App.InstanceLock is null) return 0;
+        // ClipDock already runs, perhaps from another folder than this copy (the disk image and Applications): that one
+        // carries on and shows its window. Two copies would overwrite each other's history and delete files in use.
+        if (App.InstanceLock is null && (App.StartHidden || OpenRunningCopy())) return 0;
+        if (App.InstanceLock is not null) RememberThisCopy();
         return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
     }
 
@@ -37,6 +39,28 @@ internal static class Program
         if (!OperatingSystem.IsWindows()) options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
         try { return new FileStream(Path.Combine(AppPaths.Data, "instance.lock"), options); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    private static string RunningCopyFile => Path.Combine(AppPaths.Data, "instance.txt");
+    private static void RememberThisCopy()
+    {
+        try { HistoryFile.Write(RunningCopyFile, System.Text.Encoding.UTF8.GetBytes(Bundle() ?? ""), plain: true); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
+    private static string? Bundle() => LoginItem.BundleExecutable(Environment.ProcessPath) is { } executable
+        ? Path.GetDirectoryName(Path.GetDirectoryName(Path.GetDirectoryName(executable))) : null;
+
+    // False when the running copy is unknown, such as a version from before the note: this one then starts as well, as it did.
+    private static bool OpenRunningCopy()
+    {
+        try
+        {
+            if (!OperatingSystem.IsMacOS() || File.ReadAllText(RunningCopyFile) is not { Length: > 0 } running || !Directory.Exists(running)) return false;
+            // Once this process is gone, so that macOS does not take it for the running ClipDock.
+            if (!AppPaths.UsesCustomDataDirectory) Shell.OpenLater(running);
+            return true;
+        }
+        catch (Exception ex) when (Shell.IsOpenFailure(ex)) { return false; }
     }
 
     // Used by scripts/test-mac.sh: proves the bundle finds its own executable and writes a valid agent, away from the real folder.

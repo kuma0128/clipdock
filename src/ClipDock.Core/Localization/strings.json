@@ -993,5 +993,15 @@
     "Connection lost. Reconnecting…",
     "连接中断，正在重新连接…",
     "Se perdió la conexión. Reconectando…"
+  ],
+  "ClipDockは管理者として起動しています。通知領域のアイコンから開くか、終了してから起動し直してください。": [
+    "ClipDock is already running as administrator. Open it from its notification-area icon, or quit it and start it again.",
+    "ClipDock 正以管理员身份运行。请从通知区域的图标打开，或退出后重新启动。",
+    "ClipDock ya se está ejecutando como administrador. Ábrelo desde su icono del área de notificación, o ciérralo y vuelve a iniciarlo."
+  ],
+  "ClipDockを起動できませんでした: ": [
+    "Could not start ClipDock: ",
+    "无法启动 ClipDock：",
+    "No se pudo iniciar ClipDock: "
   ]
 }
