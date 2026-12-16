@@ -26,6 +26,8 @@ const variants = [[270, 480], [480, 854], [720, 1280]].map(([width, height], ind
 });
 fs.writeFileSync(path.join(fixture, "upright.m3u8"), "#EXTM3U\n" + variants.join(""));
 fs.writeFileSync(path.join(fixture, "large.m3u8"), "#EXTM3U\n" + variants[2]);
+// Forty pieces of half a second, each with its number of frames known, to see that none is missing after a retry.
+ffmpeg(["-f", "lavfi", "-i", "testsrc2=size=320x180:rate=20", "-t", "20", "-c:v", "libx264", "-preset", "ultrafast", "-g", "10", "-keyint_min", "10", "-sc_threshold", "0", "-pix_fmt", "yuv420p", "-hls_time", "0.5", "-hls_list_size", "0", path.join(fixture, "pieces.m3u8")]);
 for (const name of ["clip1.mp4", "clip2.mp4", "clip3.mp4"]) fs.copyFileSync(path.join(fixture, "sample.mp4"), path.join(fixture, name));
 const page = (title, files) => `<!doctype html><title>${title}</title>${files.map(file => `<video src="${file}"></video>`).join("")}`;
 fs.writeFileSync(path.join(fixture, "several.html"), page("Three clips", ["clip1.mp4", "clip2.mp4", "clip3.mp4"]));
@@ -34,14 +36,22 @@ fs.writeFileSync(path.join(fixture, "a-post-whose-address-is-longer-than-a-file-
 fs.writeFileSync(path.join(fixture, "partly.html"), page("Two of three", ["clip1.mp4", "gone.mp4", "clip3.mp4"]));
 
 let flaky = 0;
+const released = new Set();
 const active = new Map(); let maxConcurrentJobs = 0;
 const server = http.createServer((req, res) => {
   const parts = new URL(req.url, "http://localhost").pathname.split("/").filter(Boolean);
   const [job, name] = parts;
+  if (parts[0] === "release") { released.add(parts[1]); res.end(); return; }
   if (parts.length !== 2 || !/^[a-zA-Z0-9_.-]+$/.test(name) || !fs.existsSync(path.join(fixture, name))) {
     res.writeHead(404); res.end("Not found"); return;
   }
   const data = fs.readFileSync(path.join(fixture, name));
+  // All pieces come at once except one, which is refused until the save has failed ("/release" ends that).
+  if (job.startsWith("pieces") && name.endsWith(".ts")) {
+    const refused = Number(name.match(/(\d+)\.ts$/)[1]) === Number(job.split("-")[1]) && !released.has(job);
+    res.writeHead(refused ? 404 : 200, { "Content-Type": "video/mp2t", "Content-Length": refused ? 0 : data.length });
+    res.end(refused ? undefined : data); return;
+  }
   // The connection drops halfway and stays away for the next three attempts.
   if (job === "flaky" && req.method === "GET" && ++flaky > 1 && flaky < 6) {
     if (flaky > 2) { req.socket.destroy(); return; }

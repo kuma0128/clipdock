@@ -475,6 +475,21 @@ Check("MP3 extracts best available audio without a video height cap or video rec
     Assert(!DownloadPlan.IsOutputFile(Path.Combine(videos, "audio.mp3"), videos, "mp4"));
     Assert(!DownloadPlan.IsOutputFile(Path.Combine(videos, "..", "audio.mp3"), videos, "mp3"));
 });
+Check("a retry joins a segmented video anew from the pieces that are there, and continues any other file", () =>
+{
+    var output = Path.Combine(Path.GetTempPath(), "clipdock-resume-" + Guid.NewGuid().ToString("N"));
+    var job = new string('a', 32);
+    try
+    {
+        DownloadPlan.PrepareWorkDirectory(output, job);
+        var work = DownloadPlan.WorkDirectory(output, job);
+        string[] kept = ["Clip.f1.mp4.part-Frag7", "Clip.f1.mp4.part-Frag8.part", "Plain.mp4.part", "Clip.f2.m4a"];
+        foreach (var name in kept.Concat(["Clip.f1.mp4.part", "Clip.f1.mp4.ytdl", "Lost.mp4.ytdl"])) File.WriteAllText(Path.Combine(work, name), name);
+        DownloadPlan.PrepareWorkDirectory(output, job);
+        Assert(Directory.GetFiles(work).Select(Path.GetFileName).Order().SequenceEqual(kept.Order()), string.Join(", ", Directory.GetFiles(work).Select(Path.GetFileName)));
+    }
+    finally { if (Directory.Exists(output)) Directory.Delete(output, true); }
+});
 Check("output verification tolerates missing or malformed paths", () =>
 {
     Assert(!DownloadPlan.IsOutputFile(null, videos) && !DownloadPlan.IsOutputFile("", videos));

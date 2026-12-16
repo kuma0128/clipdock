@@ -23,10 +23,10 @@ internal static class DownloadSmokeChecks
             return item;
         }
         DownloadOperation Enqueue(DownloadItem item) => queue.Enqueue(ct => DownloadEngine.RunAsync(item, tools, Dispatch, ct));
-        async Task<string> ProbeAsync(string file, string entries, string format)
+        async Task<string> ProbeAsync(string file, string entries, string format, params string[] more)
         {
             var start = new ProcessStartInfo(Path.Combine(tools, "ffprobe.exe")) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true };
-            foreach (var arg in new[] { "-v", "error", "-select_streams", "v:0", "-show_entries", entries, "-of", format, file }) start.ArgumentList.Add(arg);
+            foreach (var arg in more.Concat(["-v", "error", "-select_streams", "v:0", "-show_entries", entries, "-of", format, file])) start.ArgumentList.Add(arg);
             using var probe = Process.Start(start)!;
             var text = await probe.StandardOutput.ReadToEndAsync();
             await probe.WaitForExitAsync();
@@ -99,6 +99,23 @@ internal static class DownloadSmokeChecks
             await Enqueue(cancelled).Completion.WaitAsync(TimeSpan.FromSeconds(40));
             if (cancelled.State != "completed") throw new Exception("Retry failed: " + cancelled.Detail);
             Console.WriteLine("PASS cancellation is isolated and the same job can resume");
+
+            // A segmented video with one piece missing: the others arrive, and the retry must not skip any. The engine's own
+            // note of where to resume is wrong most of the time then.
+            async Task<string> FramesAsync(int missing)
+            {
+                var pieces = Job($"/pieces-{missing}/pieces.m3u8");
+                jobs.Remove(pieces); // Without sound, which the last check expects.
+                await Enqueue(pieces).Completion.WaitAsync(TimeSpan.FromSeconds(120));
+                if (pieces.State != "failed") return $"{pieces.State} without piece {missing}: {pieces.Detail}";
+                using (var http = new HttpClient()) await http.GetAsync($"{server}/release/pieces-{missing}");
+                pieces.State = "queued";
+                await Enqueue(pieces).Completion.WaitAsync(TimeSpan.FromSeconds(60));
+                return pieces.State == "completed" ? (await ProbeAsync(pieces.FilePath, "stream=nb_read_packets", "csv=p=0", "-count_packets")).Trim() : pieces.Detail;
+            }
+            var counts = await Task.WhenAll(FramesAsync(9), FramesAsync(17));
+            if (counts.Any(frames => frames != "400")) throw new Exception($"Frames after resuming, of 400: {string.Join(" and ", counts)}");
+            Console.WriteLine("PASS a segmented video that failed halfway is complete to the frame after a retry");
 
             var first = Job("/slow-stop1/sample.mp4"); var second = Job("/slow-stop2/sample.mp4"); var pending = Job("/queued/sample.mp4");
             var firstOperation = Enqueue(first); var secondOperation = Enqueue(second); var pendingOperation = Enqueue(pending);
