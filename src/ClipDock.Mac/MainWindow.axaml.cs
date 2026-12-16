@@ -568,13 +568,13 @@ public partial class MainWindow : Window
                 trayNoticeShown = settings.TrayNoticeShown;
             }
         }
-        catch (Exception) { ShowAlert(ClipDock.Core.Localization.Text("以前の設定を読み込めませんでした。既定の設定で続行します。")); }
+        catch (Exception) { AppPaths.SetAside(settingsFile); ShowAlert(ClipDock.Core.Localization.Text("以前の設定を読み込めませんでした。既定の設定で続行します。")); }
         try
         {
             if (!File.Exists(historyFile)) return;
             library.Restore(JsonSerializer.Deserialize<List<SavedDownload?>>(HistoryFile.Read(historyFile), Json.Options) ?? []);
         }
-        catch (Exception) { ShowAlert(ClipDock.Core.Localization.Text("以前の履歴を読み込めませんでした。新しい履歴で続行します。")); }
+        catch (Exception) { AppPaths.SetAside(historyFile); ShowAlert(ClipDock.Core.Localization.Text("以前の履歴を読み込めませんでした。新しい履歴で続行します。")); }
     }
     private bool SaveState()
     {

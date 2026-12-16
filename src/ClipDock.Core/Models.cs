@@ -70,6 +70,14 @@ public sealed record DownloadRequest
 
 public static class AppPaths
 {
+    // A settings or history file that cannot be read is about to be replaced by a new one: keep it beside the new file as
+    // "<name>.unreadable", so what it holds is not lost for good.
+    public static void SetAside(string file)
+    {
+        try { if (File.Exists(file)) File.Copy(file, file + ".unreadable", true); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
+
     private static readonly Guid DownloadsFolderId = new("374DE290-123F-4565-9164-39C4925E467B");
 
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)]

@@ -316,6 +316,22 @@ Check("invalid referer and header controls are removed", () =>
     var r = new DownloadRequest { Url = "https://example.com/v", Referer = "https://evil.test/\r\nX: y", UserAgent = "Chrome\r\nBad", Title = new string('a', 500) }.Validated();
     Assert(r.Referer == "" && r.UserAgent == "ChromeBad" && r.Title.Length == 200);
 });
+Check("a settings or history file that cannot be read is kept beside its replacement", () =>
+{
+    var file = Path.Combine(Path.GetTempPath(), "clipdock-aside-" + Guid.NewGuid().ToString("N"));
+    try
+    {
+        AppPaths.SetAside(file);
+        Assert(!File.Exists(file + ".unreadable"));
+        foreach (var damaged in new[] { "{half", "other" })
+        {
+            File.WriteAllText(file, damaged);
+            AppPaths.SetAside(file);
+            Assert(File.ReadAllText(file + ".unreadable") == damaged && File.Exists(file));
+        }
+    }
+    finally { File.Delete(file); File.Delete(file + ".unreadable"); }
+});
 Check("text limits never keep half of a surrogate pair", () =>
 {
     Assert(DownloadRequest.CleanText("ab🎬", 3) == "ab");
