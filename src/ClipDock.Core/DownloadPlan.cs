@@ -7,7 +7,13 @@ namespace ClipDock.Core;
 public static class DownloadPlan
 {
     // yt-dlp's default order (lang,quality,res,fps,hdr:12,vcodec,…,acodec,…) with only the codec preferences changed.
-    public const string FormatSort = "lang,quality,res,fps,hdr:12,vcodec:h264,acodec:aac";
+    // A chosen quality goes first: the best picture up to it or, when the site only has larger ones, the nearest. yt-dlp
+    // measures "res" along the shorter side, so 1080p is 1920 x 1080 or, held upright, 1080 x 1920; the height alone would
+    // leave an upright video 608 pixels wide.
+    public static string FormatSort(string quality) => quality == "best" ? "lang,quality,res," + Preferences : $"lang,res:{quality},quality," + Preferences;
+    private const string Preferences = "fps,hdr:12,vcodec:h264,acodec:aac";
+    // Title, artist and date for music players. Not the page's address, which can carry a signature, nor its description.
+    private static readonly string[] Tags = ["--embed-metadata", .. new[] { "comment", "purl", "description", "synopsis" }.SelectMany(tag => new[] { "--parse-metadata", $":(?P<meta_{tag}>)" })];
     // A post can hold several videos, up to 20 on Instagram, and they are saved together. A channel or a list of hundreds is
     // not what a video page's URL asks for; it ends here instead of filling the disk.
     public const int MaxEntries = 20;
@@ -23,7 +29,6 @@ public static class DownloadPlan
             UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true,
             RedirectStandardError = true, StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8
         };
-        var quality = request.Quality == "best" ? "" : $"[height<=?{request.Quality}]";
         string[] args = ["--ignore-config", "--no-playlist", "--playlist-end", MaxEntries.ToString(System.Globalization.CultureInfo.InvariantCulture), "--no-colors", "--newline", "--progress", "--no-simulate",
             "--encoding", "utf-8", "--windows-filenames", "--trim-filenames", "160", "--no-overwrites",
             "--socket-timeout", "30", "--retries", "3", "--fragment-retries", "3", "--abort-on-unavailable-fragments",
@@ -35,8 +40,8 @@ public static class DownloadPlan
             "--print", "after_move:CLIPDOCK_FILE %(filepath)j"];
         foreach (var arg in args) start.ArgumentList.Add(arg);
         string[] formatArgs = request.Format == "mp3"
-            ? ["--format", "ba/b", "--extract-audio", "--audio-format", "mp3", "--audio-quality", "0"]
-            : ["--format", $"bv*{quality}+ba/b{quality}", "--format-sort", FormatSort,
+            ? ["--format", "ba/b", "--extract-audio", "--audio-format", "mp3", "--audio-quality", "0", .. Tags]
+            : ["--format", "bv*+ba/b", "--format-sort", FormatSort(request.Quality),
                 "--merge-output-format", "mp4", "--recode-video", "mp4",
                 "--postprocessor-args", "VideoConvertor+ffmpeg_o:-c:v libx264 -preset fast -crf 20 -c:a aac -b:a 192k -movflags +faststart"];
         foreach (var arg in formatArgs) start.ArgumentList.Add(arg);

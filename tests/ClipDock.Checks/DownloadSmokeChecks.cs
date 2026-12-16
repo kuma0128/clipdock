@@ -11,16 +11,25 @@ internal static class DownloadSmokeChecks
         var dispatchGate = new object();
         var jobs = new List<DownloadItem>();
         void Dispatch(Action action) { lock (dispatchGate) action(); }
-        DownloadItem Job(string path, string format = "mp4")
+        DownloadItem Job(string path, string format = "mp4", string quality = "2160")
         {
             var item = new DownloadItem { OutputDirectory = output, Request = new DownloadRequest
             {
-                Url = server + path, PageUrl = server + path, Title = "ClipDock synthetic test", Quality = "2160", Format = format
+                Url = server + path, PageUrl = server + path, Title = "ClipDock synthetic test", Quality = quality, Format = format
             } };
             jobs.Add(item);
             return item;
         }
         DownloadOperation Enqueue(DownloadItem item) => queue.Enqueue(ct => DownloadEngine.RunAsync(item, tools, Dispatch, ct));
+        async Task<string> ProbeAsync(string file, string entries, string format)
+        {
+            var start = new ProcessStartInfo(Path.Combine(tools, "ffprobe.exe")) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true };
+            foreach (var arg in new[] { "-v", "error", "-select_streams", "v:0", "-show_entries", entries, "-of", format, file }) start.ArgumentList.Add(arg);
+            using var probe = Process.Start(start)!;
+            var text = await probe.StandardOutput.ReadToEndAsync();
+            await probe.WaitForExitAsync();
+            return text;
+        }
         async Task Until(Func<bool> condition)
         {
             using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(20));
@@ -61,6 +70,16 @@ internal static class DownloadSmokeChecks
             await Enqueue(several).Completion.WaitAsync(TimeSpan.FromSeconds(60));
             if (several.State != "completed" || several.FileCount != 3) throw new Exception($"Saving again: {several.State}, {several.FileCount} files: {several.Detail}");
             Console.WriteLine("PASS several videos of one page are saved as one item, and a missing one is reported");
+
+            foreach (var (path, expected) in new[] { ("/upright/upright.m3u8", "480x854"), ("/large/large.m3u8", "720x1280") })
+            {
+                var item = Job(path, quality: "480");
+                jobs.Remove(item); // Not the 180p source the last check expects.
+                await Enqueue(item).Completion.WaitAsync(TimeSpan.FromSeconds(60));
+                var size = item.State == "completed" ? await ProbeAsync(item.FilePath, "stream=width,height", "csv=p=0:s=x") : item.Detail;
+                if (size.Trim().Split('\n')[0].Trim() != expected) throw new Exception($"{path} at 480p: {size}, not {expected}.");
+            }
+            Console.WriteLine("PASS quality counts along the shorter side, and the nearest one is saved when a site has only larger ones");
 
             var cancelled = Job("/slow-cancel/sample.mp4"); var other = Job("/d/sample.mp4");
             var cancelledOperation = Enqueue(cancelled); var otherOperation = Enqueue(other);

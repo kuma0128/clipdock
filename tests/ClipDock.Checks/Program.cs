@@ -406,30 +406,34 @@ Check("CLI uses discrete arguments and URL terminator, ignores external configs"
     // Longest possible name: 90 + " [" + 50 + "]-" + 8 + "-1000" characters, within what is never trimmed.
     Assert(start.ArgumentList[start.ArgumentList.IndexOf("--output") + 1] == "%(title).90B [%(id).50B]-aaaaaaaa%(playlist_index&-{}|)s.%(ext)s");
     Assert(90 + 2 + 50 + 2 + 8 + 5 <= int.Parse(start.ArgumentList[start.ArgumentList.IndexOf("--trim-filenames") + 1]));
-    Assert(start.ArgumentList.Contains("bv*[height<=?1080]+ba/b[height<=?1080]"));
+    Assert(start.ArgumentList.Contains("bv*+ba/b"));
     Assert(start.ArgumentList.Contains("--recode-video") && start.ArgumentList.Contains("--abort-on-unavailable-fragments"));
     Assert(!start.ArgumentList.Contains("--cookies") && !start.ArgumentList.Contains("--cookies-from-browser"));
     Assert(!start.ArgumentList.Contains("--exec"));
 });
-Check("best quality omits height cap; all specified qualities are bounded", () =>
+Check("a chosen quality comes before every other preference and never rules a video out", () =>
 {
     foreach (var quality in new[] { "best", "480", "720", "1080", "2160" })
     {
         var args = DownloadPlan.Create(new DownloadRequest { Url = "https://a.test", Quality = quality }, Rooted("tools"), videos, new string('b', 32)).ArgumentList;
-        Assert(args.Contains(quality == "best" ? "bv*+ba/b" : $"bv*[height<=?{quality}]+ba/b[height<=?{quality}]"));
+        var fields = args[args.IndexOf("--format-sort") + 1].Split(',').ToList();
+        // A filter would fail where only larger pictures exist, and one on the height would take upright videos for wide ones.
+        Assert(args[args.IndexOf("--format") + 1] == "bv*+ba/b" && !args.Any(a => a.Contains("height")));
+        Assert(fields[0] == "lang" && (quality == "best" ? fields[1] == "quality" && fields[2] == "res" : fields[1] == "res:" + quality && fields[2] == "quality"));
     }
 });
 Check("format sort ranks resolution above the H.264/AAC preference", () =>
 {
     var args = DownloadPlan.Create(new DownloadRequest { Url = "https://a.test", Quality = "2160" }, Rooted("tools"), videos, new string('c', 32)).ArgumentList;
     var fields = args[args.IndexOf("--format-sort") + 1].Split(',').ToList();
-    Assert(fields.IndexOf("res") >= 0 && fields.IndexOf("res") < fields.IndexOf("vcodec:h264") && fields.IndexOf("vcodec:h264") < fields.IndexOf("acodec:aac"));
+    Assert(fields.IndexOf("res:2160") >= 0 && fields.IndexOf("res:2160") < fields.IndexOf("vcodec:h264") && fields.IndexOf("vcodec:h264") < fields.IndexOf("acodec:aac"));
 });
 Check("MP3 extracts best available audio without a video height cap or video recoding", () =>
 {
     var args = DownloadPlan.Create(new DownloadRequest { Url = "https://a.test", Quality = "480", Format = "mp3" }, Rooted("tools"), videos, new string('c', 32)).ArgumentList;
     Assert(args[args.IndexOf("--format") + 1] == "ba/b");
     Assert(args.Contains("--extract-audio") && args[args.IndexOf("--audio-format") + 1] == "mp3");
+    Assert(args.Contains("--embed-metadata") && new[] { "comment", "purl", "description", "synopsis" }.All(tag => args.Contains($":(?P<meta_{tag}>)")), "the page's address stays out of the file");
     Assert(!args.Contains("--recode-video") && !args.Contains("--merge-output-format") && !args.Any(a => a.Contains("height")));
     Assert(DownloadPlan.IsOutputFile(Path.Combine(videos, "audio.MP3"), videos, "mp3"));
     Assert(!DownloadPlan.IsOutputFile(Path.Combine(videos, "audio.mp4"), videos, "mp3"));

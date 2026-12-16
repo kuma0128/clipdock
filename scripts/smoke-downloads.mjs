@@ -19,6 +19,13 @@ ffmpeg(["-i", path.join(fixture, "sample.mp4"), "-c:v", "libvpx-vp9", "-threads"
 ffmpeg(["-i", path.join(fixture, "sample.mp4"), "-c", "copy", "-hls_time", "1", "-hls_list_size", "0", path.join(fixture, "sample.m3u8")]);
 ffmpeg(["-i", path.join(fixture, "sample.mp4"), "-map", "0:v:0", "-map", "0:a:0", "-c", "copy", "-f", "dash", "-seg_duration", "1", "-adaptation_sets", "id=0,streams=v id=1,streams=a", path.join(fixture, "sample.mpd")]);
 
+// An upright video in three sizes, and one that only comes larger than the chosen quality.
+const variants = [[270, 480], [480, 854], [720, 1280]].map(([width, height], index) => {
+  ffmpeg(["-f", "lavfi", "-i", `testsrc2=size=${width}x${height}:rate=15`, "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000", "-t", "1", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-hls_time", "1", "-hls_list_size", "0", path.join(fixture, `upright${height}.m3u8`)]);
+  return `#EXT-X-STREAM-INF:BANDWIDTH=${(index + 1) * 400000},RESOLUTION=${width}x${height},CODECS="avc1.4d401f,mp4a.40.2"\nupright${height}.m3u8\n`;
+});
+fs.writeFileSync(path.join(fixture, "upright.m3u8"), "#EXTM3U\n" + variants.join(""));
+fs.writeFileSync(path.join(fixture, "large.m3u8"), "#EXTM3U\n" + variants[2]);
 for (const name of ["clip1.mp4", "clip2.mp4", "clip3.mp4"]) fs.copyFileSync(path.join(fixture, "sample.mp4"), path.join(fixture, name));
 const page = (title, files) => `<!doctype html><title>${title}</title>${files.map(file => `<video src="${file}"></video>`).join("")}`;
 fs.writeFileSync(path.join(fixture, "several.html"), page("Three clips", ["clip1.mp4", "clip2.mp4", "clip3.mp4"]));
