@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.media.MediaCodec
+import android.media.MediaCodecList
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.os.SystemClock
@@ -19,9 +20,12 @@ import java.security.MessageDigest
 
 @RunWith(AndroidJUnit4::class)
 class PasteDownloadTest {
-    /** Decodes a whole track. */
+    /** Decodes a whole track, in software: the emulator's own video decoder needs a graphics card. */
     private fun decodedFrames(reader: MediaExtractor, format: MediaFormat): Int {
-        val codec = MediaCodec.createDecoderByType(format.getString(MediaFormat.KEY_MIME)!!)
+        val mime = format.getString(MediaFormat.KEY_MIME)!!
+        val name = MediaCodecList(MediaCodecList.ALL_CODECS).codecInfos
+            .first { !it.isEncoder && it.isSoftwareOnly && mime in it.supportedTypes }.name
+        val codec = MediaCodec.createByCodecName(name)
         try {
             codec.configure(format, null, null, 0)
             codec.start()
@@ -45,6 +49,8 @@ class PasteDownloadTest {
                 if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) return frames
             }
             throw AssertionError("A track could not be decoded to its end: $format")
+        } catch (error: MediaCodec.CodecException) {
+            throw AssertionError("$name: ${error.diagnosticInfo}, $format", error)
         } finally { codec.release() }
     }
 
@@ -108,7 +114,8 @@ class PasteDownloadTest {
                 // What a player does with it.
                 formats.forEachIndexed { index, format ->
                     reader.selectTrack(index)
-                    assertTrue("$path: $format", decodedFrames(reader, format) > 5)
+                    val frames = try { decodedFrames(reader, format) } catch (error: AssertionError) { throw AssertionError("$path: ${error.message}", error) }
+                    assertTrue("$path: $frames frames of $format", frames > 5)
                     reader.unselectTrack(index)
                 }
             } finally { reader.release() }

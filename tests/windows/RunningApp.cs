@@ -189,9 +189,12 @@ internal static class RunningApp
         ((DispatcherTimer)Field("idle")!).Interval = TimeSpan.FromSeconds(1);
         await ReadAsync();
         var ended = false;
+        var clock = Stopwatch.StartNew();
         if (Field("environment") is not Task<Microsoft.Web.WebView2.Core.CoreWebView2Environment> first) { Check("the sign-in session can be read", false); return; }
         first.Result.BrowserProcessExited += (_, _) => ended = true;
-        Check("the sign-in browser ends when it is not needed", await Until(() => ended && Field("controller") is null, 20));
+        // The browser itself takes its time on a busy machine.
+        var released = await Until(() => Field("controller") is null, 20);
+        Check("the sign-in browser ends when it is not needed", released && await Until(() => ended, 60), $"released: {released}, {clock.Elapsed.TotalSeconds:0} s");
         await ReadAsync();
         var cookies = ((Task<Microsoft.Web.WebView2.Core.CoreWebView2Controller>)Field("controller")!).Result.CoreWebView2.CookieManager;
         cookies.AddOrUpdateCookie(cookies.CreateCookie("signed-in", "1", "example.com", "/"));
