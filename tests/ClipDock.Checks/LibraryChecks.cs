@@ -60,7 +60,7 @@ internal static class LibraryChecks
             Assert(library.AddAll("", Request(""), output, out problem) == "" && problem!.Contains("http または https"));
         });
 
-        check("the computer does not fall asleep by itself while a save is waiting or running", () =>
+        check("the computer does not fall asleep by itself while a save is waiting or running", () => UiThread.Run(async () =>
         {
             // What the system itself says is holding it awake. Windows tells only an administrator, which CI is.
             static string? Holders()
@@ -77,14 +77,15 @@ internal static class LibraryChecks
             foreach (var name in new[] { "a", "b", "c" }) library.Add(Request("https://example.com/" + name), output);
             Assert(!StayAwake.Held, "nothing has started");
             var left = 3; var settled = Signal();
-            library.Settled += _ => { if (Interlocked.Decrement(ref left) == 0) settled.SetResult(); };
+            library.Settled += _ => { if (--left == 0) settled.SetResult(); };
             library.Start((_, _) => end.Task);
             Assert(StayAwake.Held == (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()));
             Assert(Holders()?.Contains(reason) != false, "the system does not know of it");
             end.SetResult();
-            Assert(settled.Task.Wait(TimeSpan.FromSeconds(10)) && !StayAwake.Held, "it goes on after the last save");
+            await settled.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert(!StayAwake.Held, "it goes on after the last save");
             Assert(Holders()?.Contains(reason) != true, "the system still holds it");
-        });
+        }));
 
         check("sign-in opens at the newest failed save, or at the newest one", () =>
         {
