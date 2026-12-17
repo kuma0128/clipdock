@@ -226,7 +226,7 @@ internal static class UpdateChecks
                 File.WriteAllText(script, ClipDock.Mac.MacUpdater.Script);
                 using var app = System.Diagnostics.Process.Start("/bin/sleep", "1")!;
                 var status = Run("/bin/sh", script, app.Id.ToString(), image, bundle, version, "none", Path.Combine(root, "update.log"));
-                Assert(!File.Exists(image) && !File.Exists(script), "the script removes the disk image and itself");
+                Assert(!File.Exists(image) && !File.Exists(script), "the script removes the disk image and itself: " + File.ReadAllText(Path.Combine(root, "update.log")));
                 return status;
             }
             static int Run(string file, params string[] arguments)
