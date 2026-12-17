@@ -989,6 +989,21 @@
     "已保存 {0} 个  ·  失败 {1} 个",
     "{0} guardados  ·  {1} fallidos"
   ],
+  "いまは配信されていません。配信中にもう一度試すか、過去の配信の動画ページのURLを入力してください。": [
+    "This channel is not live right now. Try again during a stream, or enter the URL of a past stream's video page.",
+    "该频道当前没有直播。请在直播时重试，或输入往期直播的视频页面网址。",
+    "Este canal no está en directo ahora. Inténtalo durante una emisión o introduce la URL de la página de vídeo de una emisión anterior."
+  ],
+  "安全な接続を確認できませんでした。パソコンの日付と時刻が正しいか確認してから、再試行してください。": [
+    "Could not verify the secure connection. Check that the computer's date and time are right, then retry.",
+    "无法验证安全连接。请确认电脑的日期和时间正确，然后重试。",
+    "No se pudo verificar la conexión segura. Comprueba que la fecha y la hora del ordenador sean correctas y reinténtalo."
+  ],
+  "受け取ったファイルをMP4・MP3に変換できませんでした。保存先の空き容量を確認するか、別の画質や形式で試してください。": [
+    "Could not convert the received file to MP4 or MP3. Check the free space at the destination, or try another quality or format.",
+    "无法将收到的文件转换为 MP4 或 MP3。请检查保存位置的可用空间，或尝试其他画质或格式。",
+    "No se pudo convertir el archivo recibido a MP4 o MP3. Comprueba el espacio libre en el destino o prueba con otra calidad u otro formato."
+  ],
   "ライブ配信を録画しています。配信が終わるまで続きます。": [
     "Recording a live stream. It goes on until the stream ends.",
     "正在录制直播，直到直播结束。",

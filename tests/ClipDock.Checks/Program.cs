@@ -264,7 +264,7 @@ Check("X failure guidance leaves other errors and unrelated or malformed URLs un
     const string error = "ERROR: No video could be found in this tweet";
     foreach (var url in new string?[] { "https://example.com/video", "https://x.com.example.com/video", "https://nottwitter.com/video", "file://x.com/video", "not a URL", "", null })
         Assert(DownloadFailure.Describe(url, error) == error);
-    foreach (var detail in new[] { "一時ログイン情報を削除できませんでした。", "", "ERROR: Requested tweet is unavailable" })
+    foreach (var detail in new[] { "一時ログイン情報を削除できませんでした。", "", "ERROR: Something else about this tweet" })
         Assert(DownloadFailure.Describe("https://x.com/example/status/123", detail) == detail);
     Assert(DownloadFailure.Describe("https://x.com/example/status/123", null) == "");
 });
@@ -291,6 +291,11 @@ Check("a failed save says what to do in the display language, above the engine's
         ("動画の情報を読み取れませんでした。", "ERROR: [Instagram] a: No video formats found!; please report this issue on  https://github.com/yt-dlp/yt-dlp/issues , filling out the appropriate issue template.", "ERROR: [Instagram] a: No video formats found!"),
         ("保存先の空き容量が足りません。", "ERROR: unable to write data: [Errno 28] No space left on device", "ERROR: unable to write data: [Errno 28] No space left on device"),
         ("保存先のフォルダーに書き込めません。", "ERROR: unable to open for writing: [Errno 13] Permission denied: 'E:\\videos\\a.mp4.part'", "ERROR: unable to open for writing: [Errno 13] Permission denied: 'E:\\videos\\a.mp4.part'"),
+        ("動画が見つかりません。", "ERROR: [twitter] 1: Requested tweet is unavailable", "ERROR: [twitter] 1: Requested tweet is unavailable"),
+        ("ログインが必要な動画です。", "ERROR: [twitch:vod] 1: This video is only available for subscribers", "ERROR: [twitch:vod] 1: This video is only available for subscribers"),
+        ("いまは配信されていません。", "ERROR: [twitch:stream] a: The channel is not currently live", "ERROR: [twitch:stream] a: The channel is not currently live"),
+        ("安全な接続を確認できませんでした。", "ERROR: [generic] a: Unable to download webpage: [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: certificate has expired", "ERROR: [generic] a: Unable to download webpage: [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: certificate has expired"),
+        ("受け取ったファイルをMP4・MP3に変換できませんでした。", "ERROR: Postprocessing: Conversion failed!", "ERROR: Postprocessing: Conversion failed!"),
         ("DRM（コピー防止）で保護された", "ERROR: [a] b: This video is DRM protected", "ERROR: [a] b: This video is DRM protected"),
         ("まだ始まっていない配信", "ERROR: [youtube] a: This live event will begin in 3 hours.", "ERROR: [youtube] a: This live event will begin in 3 hours."),
         ("お住まいの地域からは", "ERROR: [a] b: This content is not available in your region", "ERROR: [a] b: This content is not available in your region"),
