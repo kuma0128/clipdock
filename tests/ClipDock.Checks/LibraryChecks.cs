@@ -40,6 +40,10 @@ internal static class LibraryChecks
                 ("海辺の朝 https://youtu.be/abc?si=x", ["https://youtu.be/abc?si=x"]),
                 ("https://example.com/1 https://example.com/2\r\nhttps://example.com/1", ["https://example.com/1", "https://example.com/2"]),
                 ("www.youtube.com/watch?v=abc", ["https://www.youtube.com/watch?v=abc"]), ("HTTPS://EXAMPLE.COM/V", ["HTTPS://EXAMPLE.COM/V"]),
+                ("この動画を見てね！https://vt.tiktok.com/ZS1/", ["https://vt.tiktok.com/ZS1/"]), ("【海】http://b23.tv/a1，复制", ["http://b23.tv/a1"]), ("「https://example.com/v」", ["https://example.com/v"]),
+                ("<https://example.com/v>", ["https://example.com/v"]), ("\"https://example.com/v?a=1\"", ["https://example.com/v?a=1"]), ("(https://example.com/a_(b))", ["https://example.com/a_(b)"]),
+                ("https://example.com/a_(b)", ["https://example.com/a_(b)"]), ("https://web.archive.org/web/2020/https://example.com/v", ["https://web.archive.org/web/2020/https://example.com/v"]),
+                ("https://ja.wikipedia.org/wiki/モーニング娘。", ["https://ja.wikipedia.org/wiki/モーニング娘。"]), ("view-source:https://example.com/v", ["https://example.com/v"]),
                 // Nothing that is not clearly an address becomes one.
                 ("", [""]), ("two words", ["two words"]), ("video", ["video"]), ("user@example.com", ["user@example.com"]), ("file:///C:/a.mp4", ["file:///C:/a.mp4"]),
                 ("javascript:alert(1.5)", ["javascript:alert(1.5)"]), ("C:\\videos\\a.mp4", ["C:\\videos\\a.mp4"])
