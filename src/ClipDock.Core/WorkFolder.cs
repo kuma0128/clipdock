@@ -56,8 +56,8 @@ public sealed class WorkFolder
     private readonly HashSet<string> seen = [], inPieces = [];
     private Dictionary<string, long>? asideSizes;
     private Dictionary<string, string>? asideSources;
-    // Announced in this attempt: stem → address.
-    private readonly Dictionary<string, string> announced = [];
+    // Announced in this attempt: stem → address; and those the engine did not finish.
+    private readonly Dictionary<string, string> announced = [], unfinished = [];
     private VideoSource? current;
     private string currentAddress = "";
 
@@ -77,6 +77,11 @@ public sealed class WorkFolder
     public bool Progressed => seen.Count > 0;
     // Videos of this save that are in the destination, in the page's order.
     public IReadOnlyList<string> Results => [.. notes.Delivered.OrderBy(result => result.Place).Select(result => result.File)];
+    // The one video that is no part of a list is in the destination: there is nothing left to fetch.
+    public bool IsDone => notes.Delivered.Any(result => result.Place == 0 && File.Exists(result.File));
+    // Videos the engine announced in this attempt and did not finish, and whether an earlier attempt delivered each of them.
+    public int Unfinished => unfinished.Count;
+    public bool UnfinishedAreDelivered => unfinished.All(video => notes.Delivered.Any(result => result.Key == video.Key || result.Address == video.Value));
     // How many of the page's videos that is.
     public int Places => notes.Delivered.DistinctBy(result => result.Place).Count();
     // So that the engine can pass them over. Not those that only a place on the page names.
@@ -206,6 +211,7 @@ public sealed class WorkFolder
     public bool AcceptsSource(VideoSource video)
     {
         (current, currentAddress) = (video, Sum(video.Addresses));
+        unfinished[video.Stem] = currentAddress;
         // A feed of pages can hold two pages of the same name, and each has a second video.
         if (!announced.TryAdd(video.Stem, currentAddress) && announced[video.Stem] != currentAddress) return Refuse(video.Stem);
         // Hosts and queries change from visit to visit, and folders can hold keys. The file's name stays; without an id of the
@@ -250,12 +256,15 @@ public sealed class WorkFolder
         var file = Path.Combine(Location, Path.GetFileName(path));
         if (Mismatch is not null || !File.Exists(file)) return;
         if (current is null || !Path.GetFileName(file).StartsWith(current.Stem + ".", StringComparison.Ordinal)) { Refuse(Path.GetFileName(file)); return; }
+        unfinished.Remove(current.Stem);
         // Its size was told, and all of it came; or it came in pieces, which the engine counts itself.
         var tracks = notes.Sizes.Where(entry => entry.Key.StartsWith(current.Stem + ".", StringComparison.Ordinal)).ToArray();
         var told = tracks.Length > 0 && tracks.All(entry => entry.Value > 0 || inPieces.Contains(entry.Key));
         var name = DownloadPlan.ResultName(current.Title, current.Id, job, current.Place, Path.GetExtension(file), output);
         notes.Finished.RemoveAll(other => other.File == Path.GetFileName(file));
-        notes.Finished.Add(new(Path.GetFileName(file), new FileInfo(file).Length, current.ByPlaceOnly ? "" : current.Stem, currentAddress, name, current.Place, current.Duration, told));
+        // An MP4 as it came tells itself whether all of it is there, and pages can be wrong about the length.
+        var duration = Path.GetExtension(file) == ".mp4" && notes.Sizes.ContainsKey(Path.GetFileName(file)) ? 0 : current.Duration;
+        notes.Finished.Add(new(Path.GetFileName(file), new FileInfo(file).Length, current.ByPlaceOnly ? "" : current.Stem, currentAddress, name, current.Place, duration, told));
         Save();
     }
 
@@ -308,6 +317,9 @@ public sealed class WorkFolder
 
     private async Task MoveAsync(string path, Finished file)
     {
+        // Once noted as delivered it is never fetched again, so it must survive a power cut.
+        try { using var written = File.OpenHandle(path, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite | FileShare.Delete); RandomAccess.FlushToDisk(written); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         for (int copy = 1, attempt = 1; ;)
         {
             var target = Path.Combine(output, copy == 1 ? file.Name : $"{Path.GetFileNameWithoutExtension(file.Name)} ({copy}){Path.GetExtension(file.Name)}");

@@ -1028,5 +1028,10 @@
     "The sound could not be extracted. The video may have no sound, or what the site sent is not a video. Open the page in your browser to check.",
     "无法提取音频。该视频可能没有声音，或者收到的文件不是视频。请在浏览器中打开页面确认。",
     "No se pudo extraer el sonido. Puede que el vídeo no tenga sonido o que el sitio no haya enviado un vídeo. Abre la página en el navegador para comprobarlo."
+  ],
+  "{0} 本は保存しました。再試行すると残りを保存します。": [
+    "{0} videos were saved. Retry to save the rest.",
+    "已保存 {0} 个视频。重试即可保存其余视频。",
+    "Se guardaron {0} vídeos. Reinténtalo para guardar el resto."
   ]
 }

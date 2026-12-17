@@ -400,7 +400,7 @@ Check("several videos of one page share one rising progress bar", () =>
     for (var entry = 1; entry <= 2; entry++)
     {
         tracker.StartEntry($"{{\"playlist_index\": {entry}, \"n_entries\": 2, \"playlist_title\": \"A post\"}}"); tracker.SetParts("[\"137\",\"140\"]");
-        Assert(tracker.Entry == entry && tracker.Entries == 2 && tracker.EntriesTitle == "A post");
+        Assert(tracker.Entry == entry && tracker.Entries == 2 && tracker.EntriesTitle == "A post" && !tracker.SeveralLists);
         foreach (var part in new[] { "video", "audio" })
         {
             var half = tracker.Apply(new(50, 100, 7, false, part));
@@ -414,6 +414,7 @@ Check("several videos of one page share one rising progress bar", () =>
     Assert(shown.SequenceEqual([11.875, 23.75, 35.625, 47.5, 59.375, 71.25, 83.125, 95]), string.Join(", ", shown));
     // One video reports no list at all; anything unreadable leaves the position as it was.
     foreach (var json in new[] { "{}", "{\"playlist_index\":null,\"n_entries\":null}" }) { tracker.StartEntry(json); Assert(tracker is { Entry: 1, Entries: 1, EntriesTitle: "" }); }
+    Assert(tracker.SeveralLists, "the places began anew");
     tracker.StartEntry("{\"playlist_index\":2,\"n_entries\":3,\"playlist_title\":\"cut \\ud83c\"}");
     Assert(tracker is { Entry: 2, Entries: 3, EntriesTitle: "" }, "a title cut inside an emoji keeps the position");
     tracker.StartEntry("{}");
@@ -432,9 +433,9 @@ Check("CLI uses discrete arguments and URL terminator, ignores external configs"
     Assert(start.ArgumentList[start.ArgumentList.IndexOf("--playlist-end") + 1] == "20");
     // It works in its own folder only, and no path of the user's is given to it.
     Assert(start.WorkingDirectory == DownloadPlan.WorkDirectory(Rooted("video space"), new string('a', 32)) && !start.ArgumentList.Contains("--paths") && !start.ArgumentList.Any(a => a.Contains("video space")));
-    Assert(start.ArgumentList[start.ArgumentList.IndexOf("--output") + 1] == "%(playlist_index|0)s-%(id)#.40S.%(ext)s" && !start.ArgumentList.Contains("--match-filters"));
+    Assert(start.ArgumentList[start.ArgumentList.IndexOf("--output") + 1] == "%(playlist_index|0)s-%(id.-40:)#S.%(ext)s" && !start.ArgumentList.Contains("--match-filters"));
     var again = DownloadPlan.Create(new DownloadRequest { Url = url }, Rooted("tool space"), Rooted("video space"), new string('a', 32), null, ["2-abc-1_2", "it's", "", "x y"]).ArgumentList;
-    Assert(again[again.IndexOf("--match-filters") + 1] == "clipdock_key!='2-abc-1_2'" && again[again.IndexOf("--match-filters") - 1] == "pre_process:%(playlist_index|0)s-%(id)#.40S:%(clipdock_key)s", "only ids that need no quoting are passed over");
+    Assert(again[again.IndexOf("--match-filters") + 1] == "clipdock_key!='2-abc-1_2'" && again[again.IndexOf("--match-filters") - 1] == "pre_process:%(playlist_index|0)s-%(id.-40\\:)#S:%(clipdock_key)s", "only ids that need no quoting are passed over");
     Assert(start.ArgumentList.Contains("bv*+ba/b"));
     Assert(start.ArgumentList.Contains("--recode-video") && start.ArgumentList.Contains("--abort-on-unavailable-fragments"));
     Assert(start.ArgumentList[start.ArgumentList.IndexOf("--concurrent-fragments") + 1] == "4");
@@ -562,7 +563,12 @@ Check("nothing in the destination is ever deleted or overwritten, and every fini
     Assert(Deliver(work)); Intact();
     // The user's file has the name of the second one already.
     Assert(work.Results.Select(Path.GetFileName).SequenceEqual(["One [1]-01234567-1.mp4", "Two [2]-01234567-2 (2).mp4"]) && work.Results.All(File.Exists) && trial.Left() == "");
-    Assert(work.DeliveredKeys.SequenceEqual(["1-1", "2-2"]));
+    Assert(work.DeliveredKeys.SequenceEqual(["1-1", "2-2"]) && !work.IsDone);
+
+    // Neither can be fetched again: nothing is missing. One that was never saved is.
+    work = trial.Open();
+    Assert(work.Unfinished == 0 && work.AcceptsSource(one) && work.AcceptsSource(two) && work.Unfinished == 2 && work.UnfinishedAreDelivered);
+    Assert(work.AcceptsSource(trial.Video("3-9", "https://example.com/9.mp4")) && !work.UnfinishedAreDelivered);
 
     // Fetched again, or renamed by the user since: it is there once, and what the user made of it stays.
     File.Move(Path.Combine(trial.Output, "One [1]-01234567-1.mp4"), Path.Combine(trial.Output, "My title.mp4"));
@@ -602,6 +608,8 @@ Check("nothing in the destination is ever deleted or overwritten, and every fini
     // Two pages of one feed with the same name: the second video would be taken for the first.
     work = trial.Open(); Finish(work, placed with { Addresses = ["https://example.com/a/8.mp4"] }, 80);
     Assert(!work.AcceptsSource(placed with { Addresses = ["https://example.com/b/8.mp4"] }) && work.Mismatch is not null && Deliver(work) && work.Results.Count == 8);
+    // A video that is no part of a list is all there is to save.
+    work = trial.Open(); Finish(work, trial.Video("0-alone", "https://example.com/alone.mp4"), 70); Assert(Deliver(work) && work.IsDone && trial.Open().IsDone);
     // A finished file nobody announced is never passed over in silence.
     work = trial.Open(); trial.Put("9-9.mp4", 5); work.EngineFinished("9-9.mp4");
     Assert(work.Mismatch == "9-9.mp4"); Intact();
@@ -620,6 +628,32 @@ Check("what is put aside for a fresh start comes back when the site does not ans
     answered.SettleAsync().GetAwaiter().GetResult();
     Assert(trial.Left() == "0-x.mp4.part:7");
 }));
+Check("an MP4 that was cut short is told by its own boxes, and something added at its end does no harm", () =>
+{
+    var file = Path.Combine(Path.GetTempPath(), "clipdock-boxes-" + Guid.NewGuid().ToString("N"));
+    byte[] Box(string type, int length, bool wide = false)
+    {
+        var box = new byte[length];
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(box, wide ? 1u : (uint)length);
+        Encoding.ASCII.GetBytes(type).CopyTo(box, 4);
+        if (wide) System.Buffers.Binary.BinaryPrimitives.WriteInt64BigEndian(box.AsSpan(8), length);
+        return box;
+    }
+    bool Cut(params IEnumerable<byte> bytes) { File.WriteAllBytes(file, [.. bytes]); return MediaCheck.IsCutMp4(file); }
+    try
+    {
+        foreach (var wide in new[] { false, true })
+        {
+            byte[] whole = [.. Box("ftyp", 24), .. Box("moov", 300), .. Box("mdat", 5000, wide)];
+            Assert(!Cut(whole) && !Cut([.. whole, .. Encoding.ASCII.GetBytes("added by somebody")]) && !Cut([.. whole, 0, 0, 0]));
+            foreach (var length in new[] { 100, 345, 4000, whole.Length - 1 }) Assert(Cut(whole.Take(length)), $"{length}");
+        }
+        // The last box may say "up to the end".
+        var open = Box("mdat", 50); open.AsSpan(0, 4).Clear();
+        Assert(!Cut([.. Box("ftyp", 24), .. open]) && !Cut(Encoding.ASCII.GetBytes("<html>not a video</html>")) && !Cut() && !MediaCheck.IsCutMp4(file + "-none"));
+    }
+    finally { File.Delete(file); }
+});
 Check("a result is named after the video, in letters Windows allows and within its longest path", () =>
 {
     var folder = Rooted("videos");

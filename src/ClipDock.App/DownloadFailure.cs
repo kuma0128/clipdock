@@ -44,8 +44,9 @@ public static partial class DownloadFailure
     [GeneratedRegex(@"(;? ?please report this issue on .*|( If it is not, then)? ?\buse --[a-z].*| \(caused by .*\))$", RegexOptions.IgnoreCase | RegexOptions.Multiline)]
     private static partial Regex EngineAdvice();
 
-    // The disk is full or not there, a file is in use, or the line is down: what was fetched so far is as good as before.
-    internal static bool IsPassing(string error) => Causes.Where(cause => cause.Hint is SpaceHint or InUseHint or DestinationHint or ConnectionHint)
+    // The disk is full or not there, a file is in use, or the line is down: what was fetched so far is as good as before. Not
+    // an answer of the site, which can fail for "the rest from here" alone.
+    internal static bool IsPassing(string error) => !error.Contains("HTTP Error", StringComparison.OrdinalIgnoreCase) && Causes.Where(cause => cause.Hint is SpaceHint or InUseHint or DestinationHint or ConnectionHint)
         .Any(cause => cause.Phrases.Any(phrase => error.Contains(phrase, StringComparison.OrdinalIgnoreCase)));
 
     public static string Describe(string? url, string? detail)

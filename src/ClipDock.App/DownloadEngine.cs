@@ -49,7 +49,8 @@ public static partial class DownloadEngine
         var interruption = "";
         var progressTracker = new DownloadProgressTracker();
         // The videos of a page are saved one by one: say how many are there already, as a retry only fetches the others.
-        string Partly() => places == 0 || places >= progressTracker.Entries ? "" :
+        string Partly() => places > 0 && progressTracker.SeveralLists ? "\n" + ClipDock.Core.Localization.Format($"{results.Count} 本は保存しました。再試行すると残りを保存します。") :
+            places == 0 || places >= progressTracker.Entries ? "" :
             "\n" + ClipDock.Core.Localization.Format($"{progressTracker.Entries} 本のうち {places} 本は保存しました。再試行すると残りを保存します。");
         try
         {
@@ -64,26 +65,34 @@ public static partial class DownloadEngine
             if (request.UseLogin && sessionProvider is not null) session = await sessionProvider(request, ct);
             ct.ThrowIfCancellationRequested();
             dispatch(() => item.Detail = session is null ? ClipDock.Core.Localization.Text("動画情報を解析しています…") : ClipDock.Core.Localization.Text("ログイン情報を使って動画情報を解析しています…"));
-            Task<bool> IsCompleteAsync(string file, bool sizeKnown, double seconds) => MediaCheck.IsCompleteAsync(tools, file, request.Format == "mp3", sizeKnown, seconds);
-            var exitCode = 0;
+            async Task<bool> DeliverAsync(WorkFolder work)
+            {
+                try { return await work.DeliverAsync((file, sizeKnown, seconds) => MediaCheck.IsCompleteAsync(tools, file, request.Format == "mp3", sizeKnown, seconds)); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { throw new IOException(ClipDock.Core.Localization.Text(DownloadFailure.DestinationHint) + "\n" + ex.Message, ex); }
+            }
+            var (exitCode, complete) = (0, false);
             for (var fromScratch = false; ; fromScratch = true)
             {
-                errors.Clear(); (titled, pictures, problems, interruption) = (false, 0, 0, "");
+                errors.Clear(); (titled, pictures, problems, interruption, exitCode) = (false, 0, 0, "", 0);
                 progressTracker = new DownloadProgressTracker();
                 var work = await WorkFolder.OpenAsync(item.OutputDirectory, item.Id, fromScratch);
                 // Finished by an attempt that ended before it could hand them over.
-                var good = await work.DeliverAsync(IsCompleteAsync);
-                if (good)
+                var good = await DeliverAsync(work);
+                if (good && !work.IsDone)
                 {
                     exitCode = await RunEngineAsync(work);
-                    good = await work.DeliverAsync(IsCompleteAsync);
+                    good = await DeliverAsync(work);
                     await work.SettleAsync();
                 }
                 (results, places) = ([.. work.Results], work.Places);
+                // 101: stopped at the largest number of videos, whatever became of them.
+                if (exitCode == 101 && problems == 0) exitCode = 0;
+                // Videos saved by an earlier attempt could not be fetched again, and nothing else went wrong.
+                complete = work.Unfinished > 0 && work.UnfinishedAreDelivered && problems <= work.Unfinished;
+                // A cancellation that came after the engine's last word has nothing left to stop.
+                if (good && work.Mismatch is null && exitCode == 0 && results.Count > 0) break;
                 ct.ThrowIfCancellationRequested();
-                // 101: stopped at the largest number of videos.
-                if (exitCode == 101) exitCode = 0;
-                if (good && work.Mismatch is null && exitCode == 0) break;
+                if (good && work.Mismatch is null && (exitCode == 0 || complete)) break;
                 // What was built on an earlier attempt did not work out: once more from the start. A lost connection or a full
                 // disk says nothing about what is there, which is kept for the next retry.
                 if (!fromScratch && (work.Mismatch is not null || work.BuiltOnEarlier && !errors.Any(DownloadFailure.IsPassing))) continue;
@@ -95,8 +104,6 @@ public static partial class DownloadEngine
             // The pictures of a post that holds pictures and videos are reported as videos without a format. With every video
             // saved nothing is missing, and a retry could only end the same way.
             var onlyPictures = results.Count > 0 && pictures > 0 && problems == 0;
-            // A video that was saved by an earlier attempt could not be fetched again; nothing is missing.
-            var complete = progressTracker.Entries > 1 && places >= progressTracker.Entries;
             // Once a piece could not be fetched, the engine only complains that its file is missing. The reason was told before.
             if (interruption.Length > 0 && errors.Any(error => error.Contains(".part-Frag", StringComparison.Ordinal) && error.Contains("No such file", StringComparison.Ordinal)))
             {

@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
@@ -12,16 +13,17 @@ public static class MediaCheck
 
     // sizeKnown: the site told how much there is and all of it came, so only its kind is in question. Otherwise the end is
     // looked at as well, and the length against the one the site told (0: none).
-    // Only local files are read: what a site sent could name addresses to be opened.
+    // Only local files are read: what a site sent could name addresses to be opened. When the check itself cannot run, the
+    // engine's word counts, as it fetched the file without an error.
     public static async Task<bool> IsCompleteAsync(string tools, string file, bool audio, bool sizeKnown, double toldSeconds)
     {
-        var (exit, text, _) = await RunAsync(Path.Combine(tools, AppPaths.Executable("ffprobe")),
-            ["-v", "error", "-protocol_whitelist", "file", "-show_entries", "stream=codec_type:format=duration,format_name", "-of", "json", file]);
-        if (exit != 0) return false;
+        if (await RunAsync(Path.Combine(tools, AppPaths.Executable("ffprobe")),
+            ["-v", "error", "-protocol_whitelist", "file", "-show_entries", "stream=codec_type:format=duration,format_name", "-of", "json", file]) is not { } probe) return true;
+        if (probe.Exit != 0) return false;
         double seconds;
         try
         {
-            using var json = JsonDocument.Parse(text);
+            using var json = JsonDocument.Parse(probe.Output);
             var kinds = json.RootElement.TryGetProperty("streams", out var streams) ? streams.EnumerateArray().Select(s => s.TryGetProperty("codec_type", out var kind) ? kind.GetString() : null).ToArray() : [];
             if (!kinds.Contains("audio") && (audio || !kinds.Contains("video"))) return false;
             var hasFormat = json.RootElement.TryGetProperty("format", out var format);
@@ -33,18 +35,45 @@ public static class MediaCheck
         catch (Exception ex) when (ex is JsonException or InvalidOperationException) { return false; }
         // A file without a length (some live recordings) can still be played.
         if (sizeKnown) return true;
-        if (toldSeconds > 0 && seconds > 0 && seconds < toldSeconds * 0.9 - 2) return false;
-        // The length is written at the beginning; when the end is missing, reading it fails.
-        var (end, _, errors) = await RunAsync(Path.Combine(tools, AppPaths.Executable("ffmpeg")), ["-v", "error", "-nostdin", "-protocol_whitelist", "file", "-sseof", "-3", "-i", file, "-f", "null", "-"]);
-        return end == 0 && !errors.Contains("partial file", StringComparison.OrdinalIgnoreCase) && !errors.Contains("ended prematurely", StringComparison.OrdinalIgnoreCase);
+        if (IsCutMp4(file) || toldSeconds > 0 && seconds > 0 && seconds < toldSeconds * 0.9 - 2) return false;
+        // Other kinds tell the length at the beginning; when the end is missing, reading it fails.
+        return await RunAsync(Path.Combine(tools, AppPaths.Executable("ffmpeg")), ["-v", "error", "-nostdin", "-protocol_whitelist", "file", "-sseof", "-3", "-i", file, "-f", "null", "-"]) is not { } end ||
+            end.Exit == 0 && !end.Errors.Contains("partial file", StringComparison.OrdinalIgnoreCase) && !end.Errors.Contains("ended prematurely", StringComparison.OrdinalIgnoreCase);
     }
 
-    private static async Task<(int Exit, string Output, string Errors)> RunAsync(string program, string[] arguments)
+    // An MP4 is a row of boxes, each with its size in front. FFmpeg says nothing when the last one is cut short. What follows
+    // the boxes it knows is left alone: files with something added at the end play well.
+    public static bool IsCutMp4(string file)
+    {
+        try
+        {
+            using var stream = File.OpenRead(file);
+            var head = new byte[16];
+            for (long at = 0; at + 8 <= stream.Length;)
+            {
+                stream.Position = at;
+                var read = stream.ReadAtLeast(head, head.Length, throwOnEndOfStream: false);
+                if (Encoding.Latin1.GetString(head, 4, 4) is not ("ftyp" or "moov" or "mdat" or "free" or "skip" or "wide" or "moof" or "mfra" or "sidx" or "ssix" or "styp" or "emsg" or "prft" or "meta" or "uuid")) return false;
+                long size = BinaryPrimitives.ReadUInt32BigEndian(head);
+                if (size == 1 && read == head.Length) size = BinaryPrimitives.ReadInt64BigEndian(head.AsSpan(8));
+                // 0: up to the end of the file.
+                if (size < 8) return false;
+                if (size > stream.Length - at) return true;
+                at += size;
+            }
+            return false;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
+    }
+
+    // Null: it did not start, took too long or ended without a word, as when something else ended it.
+    private static async Task<(int Exit, string Output, string Errors)?> RunAsync(string program, string[] arguments)
     {
         var start = new ProcessStartInfo(program) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
             StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8 };
         foreach (var argument in arguments) start.ArgumentList.Add(argument);
-        using var process = Process.Start(start) ?? throw new IOException(Path.GetFileName(program));
+        using var process = new Process { StartInfo = start };
+        try { process.Start(); } catch (System.ComponentModel.Win32Exception) { return null; }
         EngineJob.Add(process);
         try { process.StandardInput.Close(); } catch (IOException) { }
         var output = process.StandardOutput.ReadToEndAsync();
@@ -54,8 +83,9 @@ public static class MediaCheck
         catch (OperationCanceledException)
         {
             try { process.Kill(true); } catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or AggregateException) { }
-            return (-1, "", "");
+            return null;
         }
-        return (process.ExitCode, await output, await errors);
+        var (text, words) = (await output, await errors);
+        return process.ExitCode != 0 && string.IsNullOrWhiteSpace(words) ? null : (process.ExitCode, text, words);
     }
 }

@@ -23,12 +23,15 @@ public static class DownloadPlan
         var request = input.Validated();
         request.ValidateVideoPage();
         if (!Guid.TryParseExact(jobId, "N", out _)) throw new ArgumentException("Invalid job identifier.");
+        var work = WorkDirectory(output, jobId);
+        // Windows starts no program in a folder with a longer path.
+        var far = OperatingSystem.IsWindows() && work.Length > 258;
         var start = new ProcessStartInfo(Path.Combine(tools, AppPaths.Executable("yt-dlp")))
         {
             // stdin is redirected so the caller can close it: the engine must never wait on (or inherit) a console or pipe.
             // The engine works in the work folder and nowhere else. Given as an argument, a name like "%TEMP%" in the path would
             // be taken for a variable.
-            WorkingDirectory = WorkDirectory(output, jobId),
+            WorkingDirectory = far ? "" : work,
             UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true,
             RedirectStandardError = true, StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8
         };
@@ -50,6 +53,7 @@ public static class DownloadPlan
             "--print", "before_dl:CLIPDOCK_ADDRESSES %(requested_formats.:.url)j", "--print", "before_dl:CLIPDOCK_NAME %(filename)j", "--print", "before_dl:CLIPDOCK_PARTS %(requested_formats.:.format_id)j",
             "--print", "after_move:CLIPDOCK_FILE %(filepath)j"];
         foreach (var arg in args) start.ArgumentList.Add(arg);
+        if (far) { start.ArgumentList.Add("--paths"); start.ArgumentList.Add(work); }
         string[] formatArgs = request.Format == "mp3"
             ? ["--format", "ba/b", "--extract-audio", "--audio-format", "mp3", "--audio-quality", "0", .. Tags]
             : ["--format", "bv*+ba/b", "--format-sort", FormatSort(request.Quality),
@@ -61,7 +65,7 @@ public static class DownloadPlan
         // dropped.
         var known = (delivered ?? []).Where(key => key.Length is > 0 and <= 100 && key.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.')).ToArray();
         if (known.Length > 0)
-            foreach (var arg in new[] { "--parse-metadata", $"pre_process:{WorkStem}:%(clipdock_key)s", "--match-filters", string.Join(" & ", known.Select(key => $"clipdock_key!='{key}'")) }) start.ArgumentList.Add(arg);
+            foreach (var arg in new[] { "--parse-metadata", $"pre_process:{WorkStem.Replace(":", "\\:")}:%(clipdock_key)s", "--match-filters", string.Join(" & ", known.Select(key => $"clipdock_key!='{key}'")) }) start.ArgumentList.Add(arg);
         if (request.UseLogin && cookieFile is not null)
         {
             if (!Path.IsPathFullyQualified(cookieFile)) throw new ArgumentException("Invalid session file path.");
@@ -74,8 +78,9 @@ public static class DownloadPlan
         return start;
     }
 
-    // The name in the work folder: the video's place and id in plain letters, so that a retry finds its files again.
-    private const string WorkStem = "%(playlist_index|0)s-%(id)#.40S", WorkName = WorkStem + ".%(ext)s";
+    // The name in the work folder: the video's place and the end of its id in plain letters, so that a retry finds its files
+    // again. Names of pages are alike at the beginning.
+    private const string WorkStem = "%(playlist_index|0)s-%(id.-40:)#S", WorkName = WorkStem + ".%(ext)s";
 
     // The name in the destination: title, the site's id and the job, with the place for one of several videos. Characters
     // Windows does not allow become look-alikes, as yt-dlp writes them.
@@ -183,6 +188,9 @@ public sealed class DownloadProgressTracker
     public int Entry { get; private set; } = 1;
     public int Entries { get; private set; } = 1;
     public string EntriesTitle { get; private set; } = "";
+    // The places began anew: a feed of pages with several videos each. How many there are in all is not known.
+    public bool SeveralLists { get; private set; }
+    private bool started;
 
     public void StartEntry(string json)
     {
@@ -191,7 +199,9 @@ public sealed class DownloadProgressTracker
             using var value = JsonDocument.Parse(json);
             if (value.RootElement.ValueKind != JsonValueKind.Object) return;
             int Number(string key) => value.RootElement.TryGetProperty(key, out var p) && p.ValueKind == JsonValueKind.Number && p.TryGetInt32(out var n) ? n : 1;
-            Entry = Math.Clamp(Number("playlist_index"), 1, 1000);
+            var entry = Math.Clamp(Number("playlist_index"), 1, 1000);
+            SeveralLists |= started && entry <= Entry;
+            (Entry, started) = (entry, true);
             Entries = Math.Clamp(Number("n_entries"), Entry, 1000);
             EntriesTitle = "";
             finished.Clear(); partCount = 1; unnamedPart = 0; lastFinished = false;
