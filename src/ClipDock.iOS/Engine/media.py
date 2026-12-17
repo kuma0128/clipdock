@@ -118,6 +118,9 @@ def download(link, directory, progress, *, segmented=False):
             ext = track.get("ext", "")
             if not (ext.isascii() and ext.isalnum() and len(ext) <= 8):
                 raise MediaError("format")
+            # The iPhone cannot open these; better said before they are fetched than after.
+            if segmented and ext in ("webm", "mkv", "ogv", "flv", "avi", "wmv"):
+                raise MediaError("format")
             path = Path(directory) / f"track{index}.{ext}"
 
             def hook(status):
