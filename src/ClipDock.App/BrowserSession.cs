@@ -1,13 +1,15 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Interop;
+using System.Windows.Threading;
 using ClipDock.Core;
 using Microsoft.Web.WebView2.Core;
 
 namespace ClipDock.App;
 
-internal sealed class BrowserSession(Window owner) : IDisposable
+internal sealed class BrowserSession : IDisposable
 {
+    private readonly Window owner;
     private readonly string profileDirectory = Path.Combine(AppPaths.Data, "browser-profile");
     private Task<CoreWebView2Environment>? environment;
     private Task<CoreWebView2Controller>? controller;
@@ -16,6 +18,15 @@ internal sealed class BrowserSession(Window owner) : IDisposable
     // A question asked just as the browser process ends is never answered.
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(15);
     private string? currentUrl;
+    // See RestAsync.
+    private readonly DispatcherTimer idle = new() { Interval = TimeSpan.FromMinutes(1) };
+    private int uses;
+
+    internal BrowserSession(Window owner)
+    {
+        this.owner = owner;
+        idle.Tick += (_, _) => _ = RestAsync();
+    }
     // The sign-in window outlives a main window that was closed to the notification area.
     internal bool IsOpen => browser is not null;
     public event Action<string>? StatusChanged;
@@ -27,7 +38,7 @@ internal sealed class BrowserSession(Window owner) : IDisposable
         {
             var created = await CoreWebView2Environment.CreateAsync(null, profileDirectory);
             // The browser process can end at any time while ClipDock waits for weeks: the next use starts a new one.
-            created.BrowserProcessExited += (_, _) => { environment = null; controller = null; };
+            created.BrowserProcessExited += (_, _) => { if (environment is { IsCompletedSuccessfully: true } current && current.Result == created) (environment, controller) = (null, null); };
             return created;
         }
         catch { environment = null; throw new InvalidOperationException(ClipDock.Core.Localization.Text("ログイン画面にはMicrosoft Edge WebView2 Runtimeが必要です。Microsoft公式サイトからインストールしてください。")); }
@@ -46,6 +57,31 @@ internal sealed class BrowserSession(Window owner) : IDisposable
     }
     private async Task<CoreWebView2> CoreAsync() => (await (controller ??= CreateControllerAsync())).CoreWebView2;
     private async Task<T> WithCoreAsync<T>(Func<CoreWebView2, Task<T>> use)
+    {
+        uses++;
+        idle.Stop();
+        try { return await AskAsync(use); }
+        finally { uses--; if (!disposed) idle.Start(); }
+    }
+    // The browser behind the session takes more memory than ClipDock itself, which waits in the notification area for
+    // weeks. Once it has not been needed for a while it ends; the next use starts it again within a second. Some sites'
+    // sign-ins last only as long as the browser does: with one of those it stays.
+    private async Task RestAsync()
+    {
+        idle.Stop();
+        bool Needed() => disposed || uses > 0 || IsOpen;
+        if (Needed() || controller is not { IsCompletedSuccessfully: true } unused) return;
+        try
+        {
+            // An empty address asks for the cookies of all sites.
+            var cookies = await unused.Result.CoreWebView2.CookieManager.GetCookiesAsync("");
+            if (cookies.Any(c => c.IsSession) || Needed() || controller != unused) return;
+            (environment, controller) = (null, null);
+            unused.Result.Close();
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.Runtime.InteropServices.COMException) { /* It has ended already. */ }
+    }
+    private async Task<T> AskAsync<T>(Func<CoreWebView2, Task<T>> use)
     {
         async Task<T> UseAsync() => await use(await CoreAsync());
         try { return await UseAsync().WaitAsync(Patience); }
@@ -97,7 +133,7 @@ internal sealed class BrowserSession(Window owner) : IDisposable
         if (browser is null)
         {
             browser = new SessionBrowserWindow(this, hasActiveDownloads, receiveUrl) { Owner = owner };
-            browser.Closed += (_, _) => browser = null;
+            browser.Closed += (_, _) => { browser = null; if (!disposed) idle.Start(); };
         }
         browser.Show(); browser.Activate();
         browser.Open(SiteSessionScope.AllowsNavigation(url ?? "") ? url! : "");
@@ -110,6 +146,7 @@ internal sealed class BrowserSession(Window owner) : IDisposable
     public void Dispose()
     {
         disposed = true;
+        idle.Stop();
         browser?.Close();
         if (controller?.IsCompletedSuccessfully == true) controller.Result.Close();
     }

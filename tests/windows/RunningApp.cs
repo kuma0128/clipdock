@@ -67,6 +67,7 @@ internal static class RunningApp
         try
         {
             await CheckLifetimeAsync(main);
+            await CheckSessionAsync(main);
             if (Environment.GetCommandLineArgs().Contains("--without-browsers")) { await CheckUpdateAsync(main); return; }
             var programs = new[] { Environment.SpecialFolder.ProgramFiles, Environment.SpecialFolder.ProgramFilesX86 }.Select(Environment.GetFolderPath).ToArray();
             string? Find(string path) => programs.Select(folder => Path.Combine(folder, path)).FirstOrDefault(File.Exists);
@@ -175,6 +176,29 @@ internal static class RunningApp
         library.Remove(item);
         Call("ShowFromTray");
         Check("and the icon opens it", main.IsVisible);
+    }
+
+    // The browser behind the sign-in session ends when it is not needed, unless that would sign the user out of a site.
+    private static async Task CheckSessionAsync(MainWindow main)
+    {
+        var session = typeof(MainWindow).GetField("browserSession", Private)!.GetValue(main)!;
+        object? Field(string name) => session.GetType().GetField(name, Private)!.GetValue(session);
+        async Task ReadAsync() => await (Task<SessionCookieFile?>)session.GetType().GetMethod("CreateCookieFileAsync", Private)!
+            .Invoke(session, [new DownloadRequest { Url = "https://example.com/video" }, CancellationToken.None])!;
+        Directory.CreateDirectory((string)Field("profileDirectory")!);
+        ((DispatcherTimer)Field("idle")!).Interval = TimeSpan.FromSeconds(1);
+        await ReadAsync();
+        var ended = false;
+        if (Field("environment") is not Task<Microsoft.Web.WebView2.Core.CoreWebView2Environment> first) { Check("the sign-in session can be read", false); return; }
+        first.Result.BrowserProcessExited += (_, _) => ended = true;
+        Check("the sign-in browser ends when it is not needed", await Until(() => ended && Field("controller") is null, 20));
+        await ReadAsync();
+        var cookies = ((Task<Microsoft.Web.WebView2.Core.CoreWebView2Controller>)Field("controller")!).Result.CoreWebView2.CookieManager;
+        cookies.AddOrUpdateCookie(cookies.CreateCookie("signed-in", "1", "example.com", "/"));
+        await ReadAsync();
+        await Task.Delay(3000);
+        Check("it is started again, and stays while a sign-in would be lost with it", Field("controller") is not null && (await cookies.GetCookiesAsync("https://example.com/")).Count == 1);
+        cookies.DeleteAllCookies();
     }
 
     // ClipDock's own update with a stand-in installer that cannot start.
