@@ -73,7 +73,7 @@ public static partial class DownloadEngine
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { throw new IOException(ClipDock.Core.Localization.Text(DownloadFailure.DestinationHint) + "\n" + ex.Message, ex); }
             }
             var (exitCode, complete) = (0, false);
-            for (var fromScratch = false; ; fromScratch = true)
+            for (bool fromScratch = false, asked = false; ;)
             {
                 errors.Clear(); (titled, pictures, problems, interruption, exitCode) = (false, 0, 0, "", 0);
                 progressTracker = new DownloadProgressTracker();
@@ -97,7 +97,10 @@ public static partial class DownloadEngine
                 if (good && work.Mismatch is null && (exitCode == 0 || complete)) break;
                 // What was built on an earlier attempt did not work out: once more from the start. A lost connection or a full
                 // disk says nothing about what is there, which is kept for the next retry.
-                if (!fromScratch && (work.Mismatch is not null || work.BuiltOnEarlier && !errors.Any(DownloadFailure.IsPassing))) continue;
+                if (!fromScratch && (work.Mismatch is not null || work.BuiltOnEarlier && !errors.Any(DownloadFailure.IsPassing))) { fromScratch = true; continue; }
+                // An address that the site has just given out, and then refused, is asked for once more; the new one mostly works
+                // and goes on with what is there.
+                if (!asked && errors.Any(DownloadFailure.IsStaleAddress)) { asked = true; continue; }
                 if (!good) throw new IOException(ClipDock.Core.Localization.Text("受け取ったファイルは、再生できる動画・音声ではありませんでした。ブラウザーでページを開いて、動画を再生できるか確認してください。"));
                 if (work.Mismatch is not null) throw new IOException(ClipDock.Core.Localization.Text("動画を最後まで受け取れませんでした。時間をおいて再試行してください。"));
                 break;

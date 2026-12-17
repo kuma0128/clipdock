@@ -56,6 +56,10 @@ public static partial class DownloadFailure
     internal static bool IsPassing(string error) => !error.Contains("HTTP Error", StringComparison.OrdinalIgnoreCase) && Causes.Where(cause => cause.Hint is SpaceHint or InUseHint or DestinationHint or ConnectionHint)
         .Any(cause => cause.Phrases.Any(phrase => error.Contains(phrase, StringComparison.OrdinalIgnoreCase)));
 
+    // The page was read, and the video behind it refused.
+    internal static bool IsStaleAddress(string error) => error.Contains("unable to download video data: HTTP Error 403", StringComparison.OrdinalIgnoreCase) ||
+        error.Contains("unable to download video data: HTTP Error 410", StringComparison.OrdinalIgnoreCase);
+
     public static string Describe(string? url, string? detail)
     {
         var message = WithoutHints(detail ?? "", out var known);

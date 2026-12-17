@@ -54,7 +54,7 @@ function livePlaylist() {
   return "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:1\n#EXT-X-MEDIA-SEQUENCE:0\n" + livePieces.slice(0, there).join("") + (there === livePieces.length ? "#EXT-X-ENDLIST\n" : "");
 }
 
-let flaky = 0;
+let flaky = 0, expired = 0, refused = 0; const halfway = [];
 const released = new Set();
 const active = new Map(); let maxConcurrentJobs = 0;
 const server = http.createServer((req, res) => {
@@ -74,6 +74,15 @@ const server = http.createServer((req, res) => {
     res.writeHead(refused ? 404 : 200, { "Content-Type": "video/mp2t", "Content-Length": refused ? 0 : data.length });
     res.end(refused ? undefined : data); return;
   }
+  // The page is read, then the video refused once ("expired") or every time ("refused"), or the connection drops halfway and
+  // the rest is refused under the old address ("halfway").
+  if (job === "halfway") res.setHeader("Last-Modified", "Thu, 17 Dec 2026 00:00:00 GMT"); // Tells that it is the same file.
+  if (job === "halfway" && req.method === "GET") {
+    halfway.push(req.headers.range || "all");
+    if (halfway.length === 3) { res.writeHead(403); res.end(); return; }
+    if (halfway.length === 2) { res.writeHead(200, { "Content-Type": "video/mp4", "Content-Length": data.length, "Accept-Ranges": "bytes" }); res.write(data.subarray(0, data.length >> 1), () => setTimeout(() => req.socket.destroy(), 50)); return; }
+  }
+  if (job === "expired" && req.method === "GET" && ++expired === 2 || job === "refused" && req.method === "GET" && ++refused % 2 === 0) { res.writeHead(403); res.end(); return; }
   // The connection drops halfway and stays away for the next three attempts.
   if (job === "flaky" && req.method === "GET" && ++flaky > 1 && flaky < 6) {
     if (flaky > 2) { req.socket.destroy(); return; }
@@ -109,6 +118,7 @@ try {
   child.stdout.pipe(process.stdout); child.stderr.pipe(process.stderr);
   const status = await new Promise((resolve, reject) => { child.once("error", reject); child.once("exit", resolve); });
   assert.equal(status, 0, "Real-engine checks failed");
+  assert.ok(halfway.length === 5 && /^bytes=[1-9]/.test(halfway[4]), "A video refused halfway goes on where it was: " + halfway);
   assert.equal(maxConcurrentJobs, 2, "The HTTP server must observe two jobs transferring at once and never three");
   console.log(`PASS observed ${maxConcurrentJobs} simultaneous transfers; outputs: ${root}`);
 } finally { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }

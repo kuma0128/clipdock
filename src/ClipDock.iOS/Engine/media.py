@@ -9,7 +9,7 @@ from yt_dlp import YoutubeDL
 from yt_dlp.downloader.dash import DashSegmentsFD
 from yt_dlp.downloader.hls import HlsFD
 from yt_dlp.downloader.http import HttpFD
-from yt_dlp.networking.exceptions import RequestError
+from yt_dlp.networking.exceptions import HTTPError, RequestError
 from yt_dlp.utils import DownloadError
 
 
@@ -173,7 +173,16 @@ def download(link, directory, progress, *, segmented=False):
 
 def run(link, directory, progress, *, segmented=False):
     try:
-        return json.dumps(download(link, directory, progress, segmented=segmented))
+        try:
+            result = download(link, directory, progress, segmented=segmented)
+        except HTTPError as error:
+            # The page was read, and the video behind it refused. Asked for once more, the new address mostly works.
+            if error.status not in (403, 410):
+                raise
+            for file in Path(directory).iterdir():
+                file.unlink()
+            result = download(link, directory, progress, segmented=segmented)
+        return json.dumps(result)
     except MediaError as error:
         return json.dumps({"error": str(error)})
     except (DownloadError, RequestError, OSError) as error:

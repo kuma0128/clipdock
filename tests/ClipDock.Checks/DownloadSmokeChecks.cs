@@ -103,6 +103,16 @@ internal static class DownloadSmokeChecks
             if (flaky.State != "completed" || reconnects == 0) throw new Exception($"A dropped connection: {flaky.State}, {reconnects} reconnects shown: {flaky.Detail}");
             Console.WriteLine("PASS a dropped connection is picked up again and said so");
 
+            var expired = Job("/expired/sample.mp4"); var refused = Job("/refused/sample.mp4");
+            await Enqueue(expired).Completion.WaitAsync(TimeSpan.FromSeconds(60));
+            if (expired.State != "completed") throw new Exception("A video refused once: " + expired.Detail);
+            var halfway = Job("/halfway/sample.mp4");
+            await Enqueue(halfway).Completion.WaitAsync(TimeSpan.FromSeconds(60));
+            if (halfway.State != "completed") throw new Exception("A video refused halfway: " + halfway.Detail);
+            await Enqueue(refused).Completion.WaitAsync(TimeSpan.FromSeconds(60));
+            if (refused.State != "failed" || !refused.Detail.StartsWith("サイトに接続を拒否されました。")) throw new Exception($"A video refused every time: {refused.State}: {refused.Detail}");
+            Console.WriteLine("PASS a video that is refused right after its page was read is asked for once more, not for ever");
+
             var cancelled = Job("/slow-cancel/sample.mp4"); var other = Job("/d/sample.mp4");
             var cancelledOperation = Enqueue(cancelled); var otherOperation = Enqueue(other);
             await Until(() => cancelled.Percent > 0 && cancelled.State == "downloading");
