@@ -3,6 +3,7 @@ package app.clipdock.android
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
+import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.os.SystemClock
@@ -18,6 +19,35 @@ import java.security.MessageDigest
 
 @RunWith(AndroidJUnit4::class)
 class PasteDownloadTest {
+    /** Decodes a whole track. */
+    private fun decodedFrames(reader: MediaExtractor, format: MediaFormat): Int {
+        val codec = MediaCodec.createDecoderByType(format.getString(MediaFormat.KEY_MIME)!!)
+        try {
+            codec.configure(format, null, null, 0)
+            codec.start()
+            reader.seekTo(0, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
+            val info = MediaCodec.BufferInfo()
+            val deadline = SystemClock.elapsedRealtime() + 20000
+            var frames = 0
+            var sent = false
+            while (SystemClock.elapsedRealtime() < deadline) {
+                val input = if (sent) -1 else codec.dequeueInputBuffer(10000)
+                if (input >= 0) {
+                    val size = reader.readSampleData(codec.getInputBuffer(input)!!, 0)
+                    sent = size < 0
+                    codec.queueInputBuffer(input, 0, maxOf(size, 0), maxOf(reader.sampleTime, 0), if (sent) MediaCodec.BUFFER_FLAG_END_OF_STREAM else 0)
+                    reader.advance()
+                }
+                val output = codec.dequeueOutputBuffer(info, 10000)
+                if (output < 0) continue
+                if (info.size > 0) frames++
+                codec.releaseOutputBuffer(output, false)
+                if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) return frames
+            }
+            throw AssertionError("A track could not be decoded to its end: $format")
+        } finally { codec.release() }
+    }
+
     @Test fun pasteAndSave() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
@@ -63,15 +93,29 @@ class PasteDownloadTest {
             val digest = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
             assertEquals(InstrumentationRegistry.getArguments().getString(hashArg), digest)
         }
-        val combined = save("split.mpd", "split")
-        val reader = MediaExtractor()
-        try {
-            reader.setDataSource(context, combined.uri, null)
-            val types = (0 until reader.trackCount).map { reader.getTrackFormat(it).getString(MediaFormat.KEY_MIME)!! }
-            assertTrue(types.any { it.startsWith("video/") })
-            assertTrue(types.any { it.startsWith("audio/") })
-        } finally { reader.release() }
+        // Separate picture and sound, a stream in pieces, the same one encrypted, and pieces of an MP4 without sound.
+        for ((path, sound, seconds) in listOf(Triple("split.mpd", true, 0.5..0.8), Triple("segments.m3u8", true, 1.1..1.5),
+            Triple("locked.m3u8", true, 1.1..1.5), Triple("fragments.mpd", false, 0.4..0.8))) {
+            val file = save(path, path.substringBefore('.'))
+            assertEquals("video/mp4", file.mime)
+            val reader = MediaExtractor()
+            try {
+                reader.setDataSource(context, file.uri, null)
+                val formats = (0 until reader.trackCount).map { reader.getTrackFormat(it) }
+                val types = formats.map { it.getString(MediaFormat.KEY_MIME)!! }
+                assertTrue("$path: $types", types.any { it.startsWith("video/") } && types.any { it.startsWith("audio/") } == sound)
+                for (track in formats) assertTrue("$path: $track", track.getLong(MediaFormat.KEY_DURATION) / 1e6 in seconds)
+                // What a player does with it.
+                formats.forEachIndexed { index, format ->
+                    reader.selectTrack(index)
+                    assertTrue("$path: $format", decodedFrames(reader, format) > 5)
+                    reader.unselectTrack(index)
+                }
+            } finally { reader.release() }
+        }
         val ids = library.saved().map { it.uri }
+        paste("$origin/live.m3u8")
+        assertTrue(device.wait(Until.hasObject(By.text(context.getString(R.string.error_format))), 30000))
         paste("$origin/empty")
         assertTrue(device.wait(Until.hasObject(By.text(context.getString(R.string.error_download))), 30000))
         assertEquals(ids, library.saved().map { it.uri })

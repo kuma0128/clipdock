@@ -9,6 +9,8 @@ on:
       - 'tests/iOS/fixture.py'
       - 'tests/iOS/*.mp4'
       - 'tests/iOS/*.m4a'
+      - 'tests/iOS/*.m4v'
+      - 'tests/iOS/*.ts'
       - 'scripts/android/**'
       - '.github/workflows/android.yml'
 concurrency:

@@ -13,7 +13,7 @@ ClipDockは、動画や音声のリンクを貼り付けて端末に保存する
 1. MacまたはWindows PCにAltServerを用意し、自分のApple AccountでiPhoneにAltStore Classicをインストールします。[AltStore Classicの導入手順](https://faq.altstore.io/)
 2. iPhoneでこのリポジトリを閲覧できるGitHubアカウントにログインし、[iPhone版のリリース一覧](https://github.com/kuma0128/clipdock/releases?q=ios-v)から `ClipDock-iOS.ipa` を「ファイル」にダウンロードします。
 3. AltServerに接続した状態で、AltStore Classicの「My Apps」→「＋」からIPAを選びます。無料のApple Accountでは署名の有効期間は7日間です。AltServerに接続して「Refresh All」を押すと更新できます。[AltStoreの更新方法](https://faq.altstore.io/altstore-classic/your-altstore)
-4. Safariなどで動画ページやメディアファイルのリンクをコピーし、ClipDockで「ペースト」をタップします。保存が終わるまでアプリを開いておきます。ファイル名をタップすると再生でき、共有ボタンで他のアプリに渡せます。
+4. Safariなどで動画ページやメディアファイルのリンクをコピーし、ClipDockで「ペースト」をタップします。保存中は画面が自動でロックされません。ほかのアプリに切り替えても30秒ほどは続きますが、長い動画ではClipDockを開いておきます。ファイル名をタップすると再生でき、共有ボタンで他のアプリに渡せます。
 
 保存先は「ファイル」→「ブラウズ」→「このiPhone内」→「ClipDock」です。YouTubeの動画、Xの動画付き投稿、Twitchのクリップや過去の配信、動画を埋め込んだ公開Webページ、メディアの直リンクを貼り付けられます。動画が複数あるページでは最初の動画を選びます。Xで特定の動画を選ぶには、その動画のリンクをコピーしてください。
 
@@ -25,9 +25,9 @@ ClipDockは、動画や音声のリンクを貼り付けて端末に保存する
 
 1. Android端末でこのリポジトリを閲覧できるGitHubアカウントにログインし、リリースの「Assets」から `ClipDock-Android.apk` をダウンロードします。[Android版のリリース](https://github.com/kuma0128/clipdock/releases?q=android-v)
 2. ダウンロードしたAPKを開きます。「この提供元のアプリを許可」が表示されたら、APKを開いたブラウザーまたはファイルアプリに許可し、「インストール」を押します。
-3. 公開されている動画ページや音声・動画ファイルのリンクをコピーし、ClipDockで「ペースト」をタップします。ダウンロードが終わるまでアプリを開いておきます。
+3. 公開されている動画ページや音声・動画ファイルのリンクをコピーし、ClipDockで「ペースト」をタップします。保存中は画面が自動で消えないので、終わるまでアプリを開いておきます。
 
-ファイルは「ダウンロード」内の `ClipDock` フォルダーに保存します。アプリの一覧でファイル名をタップすると開けます。右端の共有ボタンから他のアプリに渡せます。映像と音声がMP4とM4Aに分かれている場合は、端末上で1本のMP4にまとめます。ログインが必要なサイトやHLS配信、MP3への変換はデスクトップ版の対応範囲です。
+ファイルは「ダウンロード」内の `ClipDock` フォルダーに保存します。アプリの一覧でファイル名をタップすると開けます。右端の共有ボタンから他のアプリに渡せます。映像と音声が別々に届く動画や、分割配信（HLS・DASH）の動画は、端末上で1本のMP4にまとめます。動画が複数あるページでは最初の動画を選びます。ログインが必要な動画、DRM付きの動画、配信中のライブ録画、MP3への変換は対象外です。
 
 <img src="docs/images/android.png" width="245" alt="日本語・ライトモードのAndroid版ClipDock"> <img src="docs/images/android-dark.png" width="245" alt="英語・ダークモードのAndroid版ClipDock">
 

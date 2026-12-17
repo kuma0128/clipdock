@@ -23,21 +23,39 @@ class QuietLogger:
     def error(self, message): pass
 
 
-def download(link, directory, progress, *, segmented=False):
-    """Return a title and local filenames. The caller owns the temporary directory."""
-    protocols = {"http": HttpFD, "https": HttpFD}
-    if segmented:
-        protocols.update(m3u8=HlsFD, m3u8_native=HlsFD, http_dash_segments=DashSegmentsFD)
+FILES = {"http": HttpFD, "https": HttpFD}
+SEGMENTS = {"m3u8": HlsFD, "m3u8_native": HlsFD, "http_dash_segments": DashSegmentsFD}
+
+
+# H.264 and HEVC, or nothing said. Most iPhones cannot play AV1, which YouTube offers a little larger than the rest.
+PLAYABLE = "[vcodec~=?'^(avc|h26|hev|hvc)']"
+
+
+def whole(protocols, separate_first, kind=""):
+    """Picture and sound, the best first."""
     supported = "[protocol~='^(" + "|".join(protocols) + ")$']"
-    combined = f"b[ext=mp4]{supported}"
-    # HLS names the sound "mp4" as well.
-    separate = f"bv[ext=mp4]{supported}+ba[ext~='^(m4a|mp4)$']{supported}"
-    formats = "/".join((
-        *((separate, combined) if segmented else (combined, separate)),
-        f"b{supported}", f"ba{supported}", f"bv{supported}",
-    ))
+    picture = f"[ext=mp4]{kind}{supported}"
+    combined, separate = f"b{picture}", f"bv{picture}+ba[ext=m4a]{supported}"
+    return [*((separate, combined) if separate_first else (combined, separate)),
+            # HLS names the sound "mp4" as well.
+            f"bv{picture}+ba[ext=mp4]{supported}"]
+
+
+def download(link, directory, progress, *, segmented=False):
+    """Return a title and local filenames. The caller owns the temporary directory.
+
+    segmented: streams in pieces count as much as files. Otherwise they are taken where a site has nothing else.
+    """
+    protocols = {**FILES, **SEGMENTS}
+    supported = "[protocol~='^(" + "|".join(protocols) + ")$']"
+    formats = "/".join([
+        *([] if segmented else whole(FILES, False, PLAYABLE)), *whole(protocols, True, PLAYABLE),
+        *whole(protocols, True), *(f"{kind}{supported}" for kind in ("b", "ba", "bv")),
+    ])
     options = {
         "format": formats, "noplaylist": True, "playlistend": 1,
+        # Full HD is as much as a phone shows; a film in 4K would fill it.
+        "format_sort": ["lang", "res:1080", "vcodec:h264", "acodec:aac"],
         "extract_flat": "in_playlist", "cachedir": False, "socket_timeout": 20,
         "js_runtimes": {}, "quiet": True, "noprogress": True,
         "logger": QuietLogger(), "skip_unavailable_fragments": False,

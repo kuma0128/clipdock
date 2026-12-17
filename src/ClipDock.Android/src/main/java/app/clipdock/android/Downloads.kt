@@ -123,7 +123,7 @@ internal class Downloads(private val app: Application) {
             }
         }
         val callback = PyObject.fromJava(listener)["update"] ?: error("Missing progress callback")
-        val result = Python.getInstance().getModule("media").callAttr("run", link, work.path, callback)
+        val result = Python.getInstance().getModule("android_media").callAttr("run", link, work.path, callback)
         checkCancelled()
         val media = JSONObject(result.toString())
         when (media.optString("error")) {
@@ -134,7 +134,7 @@ internal class Downloads(private val app: Application) {
         val names = media.getJSONArray("files")
         val parts = (0 until names.length()).map { File(work, names.getString(it)) }
         main.post { if (!stop.get()) { status = R.string.saving_file; percent = null } }
-        val file = finishMedia(parts, work, ::checkCancelled)
+        val file = finishMedia(parts, media.optBoolean("remux"), work, ::checkCancelled)
         checkCancelled()
         library.publish(file, media.getString("title"), ::checkCancelled)
     }
