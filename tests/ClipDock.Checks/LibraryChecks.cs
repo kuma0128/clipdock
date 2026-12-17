@@ -44,6 +44,8 @@ internal static class LibraryChecks
                 ("<https://example.com/v>", ["https://example.com/v"]), ("\"https://example.com/v?a=1\"", ["https://example.com/v?a=1"]), ("(https://example.com/a_(b))", ["https://example.com/a_(b)"]),
                 ("https://example.com/a_(b)", ["https://example.com/a_(b)"]), ("https://web.archive.org/web/2020/https://example.com/v", ["https://web.archive.org/web/2020/https://example.com/v"]),
                 ("https://ja.wikipedia.org/wiki/モーニング娘。", ["https://ja.wikipedia.org/wiki/モーニング娘。"]), ("view-source:https://example.com/v", ["https://example.com/v"]),
+                ("(https://youtu.be/ID).", ["https://youtu.be/ID"]), ("“https://example.com/v”", ["https://example.com/v"]), ("*https://example.com/v*", ["https://example.com/v"]),
+                ("<a href=\"https://example.com/v\">動画</a>", ["https://example.com/v"]), ("blob:https://www.youtube.com/6b0c", ["blob:https://www.youtube.com/6b0c"]),
                 // Nothing that is not clearly an address becomes one.
                 ("", [""]), ("two words", ["two words"]), ("video", ["video"]), ("user@example.com", ["user@example.com"]), ("file:///C:/a.mp4", ["file:///C:/a.mp4"]),
                 ("javascript:alert(1.5)", ["javascript:alert(1.5)"]), ("C:\\videos\\a.mp4", ["C:\\videos\\a.mp4"])

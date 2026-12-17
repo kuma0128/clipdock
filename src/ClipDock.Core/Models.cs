@@ -53,10 +53,12 @@ public sealed record DownloadRequest
     {
         var start = new[] { "http://", "https://" }.Select(scheme => part.IndexOf(scheme, StringComparison.OrdinalIgnoreCase)).Where(at => at >= 0).DefaultIfEmpty(-1).Min();
         if (start <= 0) return start < 0 ? null : part;
-        // In the middle of a sentence it ends with the sentence's punctuation, which no browser leaves in an address as it
-        // is, or with the bracket or quote that was opened before it.
-        const string brackets = "<>()[]\"\"''";
-        var link = part[start..].Split([.. "、。，！？「」『』【】（）《》〈〉…"])[0];
+        // An address that exists inside its page only; the page's own is needed.
+        if (part[..start].EndsWith("blob:", StringComparison.OrdinalIgnoreCase)) return null;
+        // In the middle of a sentence it ends with the sentence: at characters no browser leaves in an address as they are, or
+        // at the bracket that was opened before it.
+        const string brackets = "()[]''**";
+        var link = part[start..].Split([.. "、。，！？「」『』【】（）《》〈〉…<>\"“”‘’"])[0].TrimEnd('.', ',', ';', ':', '!', '?');
         return brackets.IndexOf(part[start - 1]) is >= 0 and var open && link.EndsWith(brackets[open | 1]) ? link[..^1] : link;
     }
     public static bool IsWebUrl(string? value) => value is { Length: > 0 and <= 16384 } && !value.Any(char.IsControl) &&
