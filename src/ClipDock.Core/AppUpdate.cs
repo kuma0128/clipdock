@@ -18,6 +18,9 @@ public static class AppUpdate
 {
     public static readonly Uri ManifestUrl = new("https://clipdock-d6z.pages.dev/updates/latest.json");
     private const long MaximumSize = 512L * 1024 * 1024;
+    // How long nothing may arrive. A connection can stay silent for ever after a sleep or a change of networks, and nothing
+    // would be updated any more until ClipDock is started again; a later check starts over instead. Set shorter by the checks.
+    internal static TimeSpan Stall { get; set; } = TimeSpan.FromSeconds(60);
 
     // Static initializers run in source order: Current must be set before the client that names it in its User-Agent.
     // (1.0.5 had them the other way round, so the first update check failed while initializing this class.)
@@ -111,11 +114,13 @@ public static class AppUpdate
 
     internal static async Task<UpdateOffer?> CheckWithClientAsync(HttpClient client, Uri manifest, Version current, string platform, CancellationToken ct)
     {
+        using var stall = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        stall.CancelAfter(Stall);
         using var request = new HttpRequestMessage(HttpMethod.Get, manifest);
         request.Headers.CacheControl = new System.Net.Http.Headers.CacheControlHeaderValue { NoCache = true };
-        using var response = await client.SendAsync(request, ct);
+        using var response = await client.SendAsync(request, stall.Token);
         response.EnsureSuccessStatusCode();
-        return Parse(await response.Content.ReadAsStringAsync(ct), current, platform, manifest);
+        return Parse(await response.Content.ReadAsStringAsync(stall.Token), current, platform, manifest);
     }
 
     public static Task<string> DownloadAsync(UpdateOffer offer, string directory, CancellationToken ct = default) => DownloadWithClientAsync(Client, offer, directory, ct);
@@ -136,16 +141,19 @@ public static class AppUpdate
         var partial = target + ".partial";
         try
         {
-            using (var response = await client.GetAsync(offer.Url, HttpCompletionOption.ResponseHeadersRead, ct))
+            using (var stall = CancellationTokenSource.CreateLinkedTokenSource(ct))
             {
+                stall.CancelAfter(Stall);
+                using var response = await client.GetAsync(offer.Url, HttpCompletionOption.ResponseHeadersRead, stall.Token);
                 response.EnsureSuccessStatusCode();
-                await using var input = await response.Content.ReadAsStreamAsync(ct);
+                await using var input = await response.Content.ReadAsStreamAsync(stall.Token);
                 await using var output = File.Create(partial);
                 var buffer = new byte[128 * 1024];
                 long received = 0;
                 int count;
-                while ((count = await input.ReadAsync(buffer, ct)) > 0)
+                while ((count = await input.ReadAsync(buffer, stall.Token)) > 0)
                 {
+                    stall.CancelAfter(Stall);
                     received += count;
                     if (received > offer.Size) throw new InvalidDataException("The update download is larger than announced.");
                     await output.WriteAsync(buffer.AsMemory(0, count), ct);

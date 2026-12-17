@@ -25,6 +25,24 @@ internal static class UpdateChecks
         }
     }
 
+    // Answers, sends the beginning and then nothing more, as a connection does that did not survive a sleep.
+    private sealed class SilentServer(byte[] beginning) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(new Silence(beginning)) });
+        private sealed class Silence(byte[] beginning) : MemoryStream(beginning)
+        {
+            public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default)
+            {
+                if (await base.ReadAsync(buffer, ct) is > 0 and var count) return count;
+                await Task.Delay(Timeout.Infinite, ct);
+                return 0;
+            }
+            public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken ct) => ReadAsync(buffer.AsMemory(offset, count), ct).AsTask();
+            public override async Task CopyToAsync(Stream destination, int size, CancellationToken ct) => await Task.Delay(Timeout.Infinite, ct);
+        }
+    }
+
     public static void Run(Action<string, Action> check)
     {
         var current = new Version(1, 0, 4);
@@ -102,6 +120,22 @@ internal static class UpdateChecks
                 }
             }
             finally { if (Directory.Exists(directory)) Directory.Delete(directory, true); }
+        });
+
+        check("a connection that falls silent ends the update check and the download instead of holding up every later one", () =>
+        {
+            var directory = Path.Combine(Path.GetTempPath(), "clipdock-update-silent-" + Guid.NewGuid().ToString("N"));
+            var patience = AppUpdate.Stall;
+            AppUpdate.Stall = TimeSpan.FromMilliseconds(200);
+            try
+            {
+                using var client = new HttpClient(new SilentServer(Encoding.UTF8.GetBytes("pretend")));
+                var offer = AppUpdate.Parse(Json(), current, "win-x64", Manifest)!;
+                foreach (var attempt in new Func<Task>[] { () => AppUpdate.CheckWithClientAsync(client, Manifest, current, "win-x64", default), () => AppUpdate.DownloadWithClientAsync(client, offer, directory, default) })
+                    Throws<OperationCanceledException>(() => attempt().WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult());
+                Assert(Directory.GetFiles(directory).Length == 0, "nothing unverified may stay behind");
+            }
+            finally { AppUpdate.Stall = patience; if (Directory.Exists(directory)) Directory.Delete(directory, true); }
         });
 
         check("after an update only a verified download of a newer version stays in the update folder", () =>
