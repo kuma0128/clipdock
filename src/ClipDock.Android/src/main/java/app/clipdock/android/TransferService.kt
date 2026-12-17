@@ -11,6 +11,7 @@ import android.app.job.JobService
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.os.SystemClock
 
 /**
  * Keeps ClipDock running while something is saved, with another app in front or the screen off. Without it Android stops
@@ -44,29 +45,44 @@ class TransferService : JobService() {
 
 /** The running job and the notification Android requires of it. */
 internal class Hold(private val service: JobService, private val params: JobParameters) {
-    init {
-        service.getSystemService(NotificationManager::class.java).createNotificationChannel(
-            NotificationChannel(CHANNEL, service.getString(R.string.save_link), NotificationManager.IMPORTANCE_LOW))
-    }
+    private var shown = 0
+    private var shownAt = 0L
 
-    fun show(status: Int, percent: Int?) = post(JobService.JOB_END_NOTIFICATION_POLICY_REMOVE) {
-        setContentTitle(service.getString(status)).setProgress(100, percent ?: 0, percent == null).setOngoing(true)
+    fun show(status: Int, percent: Int?) {
+        // Android drops updates that come faster than a few times a second, and the last one is the result.
+        val now = SystemClock.elapsedRealtime()
+        if (status == shown && now - shownAt < 1000) return
+        shown = status
+        shownAt = now
+        service.setNotification(params, NOTICE, notice(service) {
+            setContentTitle(service.getString(status)).setProgress(100, percent ?: 0, percent == null).setOngoing(true)
+        }, JobService.JOB_END_NOTIFICATION_POLICY_REMOVE)
     }
 
     /** [result]: what to tell someone who is not looking at the app; null when there is nothing to tell. */
     fun end(result: Pair<String, String>?) {
-        if (result != null) post(JobService.JOB_END_NOTIFICATION_POLICY_DETACH) {
-            setContentTitle(result.first).setContentText(result.second).setAutoCancel(true)
-        }
+        if (result != null) tellOutside(service, result)
         service.jobFinished(params, false)
     }
+}
 
-    private fun post(atEnd: Int, fill: Notification.Builder.() -> Unit) {
-        val open = PendingIntent.getActivity(service, 0, Intent(service, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-        val notification = Notification.Builder(service, CHANNEL).setSmallIcon(R.drawable.download)
-            .setContentIntent(open).setOnlyAlertOnce(true).apply(fill).build()
-        service.setNotification(params, 1, notification, atEnd)
-    }
+private const val CHANNEL = "transfers"
+// Apart, so that the end of the job takes away the progress and never the result.
+private const val NOTICE = 1
+private const val RESULT = 2
 
-    private companion object { const val CHANNEL = "transfers" }
+/** Says what came of a transfer. Without the permission for notifications nothing is shown. */
+internal fun tellOutside(context: Context, result: Pair<String, String>) =
+    context.getSystemService(NotificationManager::class.java).notify(RESULT, notice(context) {
+        setContentTitle(result.first).setContentText(result.second).setAutoCancel(true)
+    })
+
+private fun notice(context: Context, fill: Notification.Builder.() -> Unit): Notification {
+    context.getSystemService(NotificationManager::class.java).createNotificationChannel(
+        NotificationChannel(CHANNEL, context.getString(R.string.save_link), NotificationManager.IMPORTANCE_LOW))
+    // As from the home screen, which brings back the screen that is there instead of opening another one.
+    val open = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        .setClass(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    return Notification.Builder(context, CHANNEL).setSmallIcon(R.drawable.download)
+        .setContentIntent(PendingIntent.getActivity(context, 0, open, PendingIntent.FLAG_IMMUTABLE)).apply(fill).build()
 }

@@ -97,9 +97,9 @@ private class Track(val number: Int, val frameUs: Long) { var lastUs = -1L }
 
 /**
  * Validate a file that is complete as it came, or make one MP4 of a stream's pieces or of a picture and its separate sound.
- * [seconds]: the length the site told, or 0.
+ * [lengths]: the seconds each file's pieces add up to, or 0.
  */
-internal fun finishMedia(parts: List<File>, remux: Boolean, seconds: Double, work: File, checkCancelled: () -> Unit): File {
+internal fun finishMedia(parts: List<File>, remux: Boolean, lengths: List<Double>, work: File, checkCancelled: () -> Unit): File {
     if (parts.size !in 1..2 || parts.any { !it.isFile || it.length() == 0L }) throw UnsupportedMedia()
     val readers = mutableListOf<MediaExtractor>()
     try {
@@ -167,10 +167,9 @@ internal fun finishMedia(parts: List<File>, remux: Boolean, seconds: Double, wor
                 reader.advance()
             }
             // Pieces whose clocks do not fit together, or sound that cannot be read to its end, make a file that is too short.
-            fun short(us: Long, whole: Double) = us / 1e6 < whole * 0.9 - 2
-            val ends = tracks.map { it.values.maxOf { track -> track.lastUs } }
-            if (tracks.any { it.values.any { track -> track.lastUs < 0 } } || short(ends.max(), seconds) || short(ends.min(), ends.max() / 1e6))
-                throw UnsupportedMedia()
+            // Each file is held against its own pieces: sound may well end before the picture.
+            val short = tracks.indices.any { file -> tracks[file].values.maxOf { it.lastUs } / 1e6 < lengths[file] * 0.9 - 2 }
+            if (short || tracks.any { it.values.any { track -> track.lastUs < 0 } }) throw UnsupportedMedia()
             muxer.stop()
         } finally {
             muxer.release()

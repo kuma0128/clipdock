@@ -33,12 +33,22 @@ class TransferProgress(private val cancelled: AtomicBoolean, private val report:
     }
 }
 
+/** The link in what was copied: apps often share it inside a sentence, together with the title. */
+internal fun linkIn(text: String): String? {
+    val whole = text.trim()
+    if (Regex("https?://\\S+", RegexOption.IGNORE_CASE).matches(whole)) return whole
+    var link = Regex("(?<!blob:)https?://[^\\s<>\"“”「」『』（）【】、。，！？]+", RegexOption.IGNORE_CASE).find(whole)?.value ?: return null
+    while (link.last() in ".,;:!?*'" || link.last() == ')' && link.count { it == ')' } > link.count { it == '(' }) link = link.dropLast(1)
+    return link
+}
+
 internal class Downloads(private val app: Application) {
     private val worker = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
     private val library = MediaFiles(app)
     private val work = File(app.cacheDir, "transfer")
     private var cancellation: AtomicBoolean? = null
+    private var started = false
     private var hold: Hold? = null
     /** Whether someone has the app in front of them. */
     var visible = false
@@ -72,9 +82,7 @@ internal class Downloads(private val app: Application) {
 
     fun paste(text: String) {
         if (cancellation != null) return
-        // Apps often share a link together with the title.
-        val link = Regex("^\\s*https?://\\S+\\s*$|(?<!blob:)https?://[^\\s<>\"“”「」『』（）【】、。，！？]+", RegexOption.IGNORE_CASE)
-            .find(text)?.value?.trim()
+        val link = linkIn(text)
         val uri = link?.let(Uri::parse)
         if (link == null || uri?.host.isNullOrBlank() || uri?.encodedUserInfo != null) {
             error = R.string.error_invalid
@@ -82,6 +90,7 @@ internal class Downloads(private val app: Application) {
         }
         val stop = AtomicBoolean(false)
         cancellation = stop
+        started = true
         error = null
         tell(R.string.checking_link, null)
         TransferService.request(app)
@@ -109,12 +118,17 @@ internal class Downloads(private val app: Application) {
                 refresh()
                 val ended = hold
                 hold = null
-                if (ended == null) TransferService.withdraw(app) // It has not started yet.
-                else ended.end(when {
+                val result = when {
                     visible || stop.get() -> null
                     failure != null -> "ClipDock" to app.getString(failure)
                     else -> name to app.getString(R.string.saved_files)
-                })
+                }
+                if (ended != null) ended.end(result)
+                else {
+                    // It has not started yet, or Android ended it when the network was gone.
+                    TransferService.withdraw(app)
+                    if (result != null) tellOutside(app, result)
+                }
             }
         }
     }
@@ -127,7 +141,11 @@ internal class Downloads(private val app: Application) {
 
     /** False when there is nothing left to stay for. */
     fun hold(new: Hold): Boolean {
-        if (cancellation == null) return false
+        if (cancellation == null) {
+            // Started again for a transfer that ended with the app's process.
+            if (!started) tellOutside(app, "ClipDock" to app.getString(R.string.error_download))
+            return false
+        }
         hold = new
         new.show(status ?: R.string.downloading, percent)
         return true
@@ -167,7 +185,7 @@ internal class Downloads(private val app: Application) {
         val names = media.getJSONArray("files")
         val parts = (0 until names.length()).map { File(work, names.getString(it)) }
         main.post { if (!stop.get()) tell(R.string.saving_file, null) }
-        val file = finishMedia(parts, media.optBoolean("remux"), media.optDouble("duration", 0.0), work, ::checkCancelled)
+        val file = finishMedia(parts, media.optBoolean("remux"), parts.indices.map { media.getJSONArray("lengths").getDouble(it) }, work, ::checkCancelled)
         checkCancelled()
         return library.publish(file, media.getString("title"), ::checkCancelled)
     }

@@ -1,5 +1,6 @@
 """Fetch one public media item with the downloaders available on the device."""
 import json
+import re
 import time
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -43,19 +44,30 @@ def whole(protocols, separate_first, kind=""):
 
 def without_tags(path):
     """Sound in pieces of plain AAC has a tag (ID3) before each piece, which Android takes for the end of all sound."""
-    data, kept, at = path.read_bytes(), bytearray(), 0
-    if not data.startswith(b"ID3"):
-        return
-    while at + 10 <= len(data):
-        if data.startswith(b"ID3", at):
-            at += 10 + (data[at + 6] << 21 | data[at + 7] << 14 | data[at + 8] << 7 | data[at + 9])
-            continue
-        size = (data[at + 3] & 3) << 11 | data[at + 4] << 3 | data[at + 5] >> 5
-        if data[at] != 0xFF or data[at + 1] & 0xF6 != 0xF0 or size < 7:
-            return  # Another kind of sound.
-        kept += data[at:at + size]
-        at += size
-    path.write_bytes(kept)
+    clean = path.with_suffix(".clean")
+    with path.open("rb") as source:
+        # A picture can be larger than the memory: it is only looked at.
+        if source.read(3) != b"ID3":
+            return
+        source.seek(0)
+        with clean.open("wb") as target:
+            while len(head := source.read(7)) == 7:
+                if head.startswith(b"ID3"):
+                    head += source.read(3)
+                    source.seek(head[6] << 21 | head[7] << 14 | head[8] << 7 | head[9], 1)
+                    continue
+                size = (head[3] & 3) << 11 | head[4] << 3 | head[5] >> 5
+                if head[0] != 0xFF or head[1] & 0xF6 != 0xF0 or size < 7:
+                    return  # Another kind of sound.
+                target.write(head + source.read(size - 7))
+    clean.replace(path)
+
+
+def playlist_length(manifest):
+    """The seconds its pieces add up to; 0 when some of them, such as advertisements, are left out."""
+    if "#ANVATO-SEGMENT-INFO" in manifest or "#UPLYNK-SEGMENT" in manifest:
+        return 0
+    return sum(float(seconds) for seconds in re.findall(r"^#EXTINF:\s*([\d.]+)", manifest, re.MULTILINE))
 
 
 def download(link, directory, progress, *, segmented=False):
@@ -109,7 +121,7 @@ def download(link, directory, progress, *, segmented=False):
                     for f in info.get("formats", [])
                 ):
                     raise MediaError("format")
-        files = []
+        files, lengths = [], []
         remux = len(tracks) == 2
         for index, track in enumerate(tracks):
             url = track.get("url", "")
@@ -154,9 +166,9 @@ def download(link, directory, progress, *, segmented=False):
             if downloader_type is HlsFD:
                 without_tags(path)
             files.append(path.name)
-        # With its length, to notice when the pieces did not make a whole.
-        return {"title": info.get("title") or "ClipDock", "files": files, "remux": remux,
-                "duration": info.get("duration") or 0}
+            # To notice when the pieces did not make a whole.
+            lengths.append(playlist_length(manifest) if downloader_type is HlsFD else 0)
+        return {"title": info.get("title") or "ClipDock", "files": files, "remux": remux, "lengths": lengths}
 
 
 def run(link, directory, progress, *, segmented=False):

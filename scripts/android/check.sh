@@ -30,7 +30,7 @@ adb shell wm dismiss-keyguard
 video_hash=$(shasum -a 256 "$root/tests/iOS/sample.mp4" | cut -d' ' -f1)
 audio_hash=$(curl -fsS http://127.0.0.1:18741/tone.wav | shasum -a 256 | cut -d' ' -f1)
 adb shell am instrument -e videoHash "$video_hash" -e audioHash "$audio_hash" -w app.clipdock.android.test/androidx.test.runner.AndroidJUnitRunner | tee "$output/test.log"
-grep -q 'OK (1 test)' "$output/test.log"
+grep -q 'OK (2 tests)' "$output/test.log"
 # Capture both appearances on the dedicated emulator, then restore its settings.
 package=app.clipdock.android
 initial_locales=$(adb shell cmd locale get-app-locales "$package" | sed -n 's/.*\[\(.*\)\].*/\1/p')

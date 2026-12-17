@@ -21,8 +21,22 @@ private struct MediaResult: Decodable {
     let title: String?
     let files: [String]?
     let remux: Bool?
-    let duration: Double?
+    let lengths: [Double]?
     let error: String?
+}
+
+/// The link in what was copied: apps often share it inside a sentence, together with the title.
+private func linkText(in text: String) -> String? {
+    let whole = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    let options: String.CompareOptions = [.regularExpression, .caseInsensitive]
+    if whole.range(of: "^https?://\\S+$", options: options) != nil { return whole }
+    guard let place = whole.range(of: "(?<!blob:)https?://[^\\s<>\"“”「」『』（）【】、。，！？]+", options: options) else { return nil }
+    var link = whole[place]
+    while let last = link.last, ".,;:!?*'".contains(last) ||
+            (last == ")" && link.filter({ $0 == ")" }).count > link.filter({ $0 == "(" }).count) {
+        link.removeLast()
+    }
+    return String(link)
 }
 
 private func fetchMedia(_ link: URL, into folder: URL, task: Task<Void, Never>,
@@ -118,10 +132,7 @@ final class Downloads {
 
     func paste(_ text: String) {
         guard !busy else { return }
-        // Apps often share a link together with the title.
-        let pattern = "^\\s*https?://\\S+\\s*$|(?<!blob:)https?://[^\\s<>\"“”「」『』（）【】、。，！？]+"
-        guard let place = text.range(of: pattern, options: [.regularExpression, .caseInsensitive]),
-              let link = URL(string: text[place].trimmingCharacters(in: .whitespacesAndNewlines)),
+        guard let place = linkText(in: text), let link = URL(string: place),
               let host = link.host, !host.isEmpty, link.user == nil, link.password == nil else {
             error = String(localized: "Copy an HTTP or HTTPS link to a video page or a video or audio file.")
             return
@@ -175,7 +186,7 @@ final class Downloads {
             percent = nil
             let tracks = (media.files ?? []).map { folder.appendingPathComponent($0) }
             let result = try await finishedMedia(tracks, in: folder, remux: media.remux == true,
-                                                 duration: media.duration ?? 0)
+                                                 duration: media.lengths?.max() ?? 0)
             try Task.checkCancellation()
             try store(result, title: media.title ?? "ClipDock")
             refresh()

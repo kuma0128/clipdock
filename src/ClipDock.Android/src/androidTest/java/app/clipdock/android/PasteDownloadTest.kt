@@ -56,6 +56,15 @@ class PasteDownloadTest {
         } finally { codec.release() }
     }
 
+    @Test fun findsTheLink() {
+        for ((text, link) in listOf(
+            "  https://example.com/v?a=1#t " to "https://example.com/v?a=1#t", "海辺の朝 https://youtu.be/abc?si=x" to "https://youtu.be/abc?si=x",
+            "見てね！https://vt.tiktok.com/ZS1/" to "https://vt.tiktok.com/ZS1/", "(https://youtu.be/ID)." to "https://youtu.be/ID",
+            "映画 https://en.wikipedia.org/wiki/Alien_(film)" to "https://en.wikipedia.org/wiki/Alien_(film)",
+            "blob:https://www.youtube.com/6b0c" to null, "ClipDock" to null, "" to null))
+            assertEquals(text, link, linkIn(text))
+    }
+
     @Test fun pasteAndSave() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
