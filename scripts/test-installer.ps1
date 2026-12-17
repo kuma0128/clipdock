@@ -236,9 +236,15 @@ try {
     # app quits, and setup waits for it, installs and opens ClipDock again in the notification area.
     # The README edited for the ZIP check was retained there; installing again replaces it by design.
     $preserved.Remove($editedReadme)
-    Invoke-Setup $InstallerPath '07-install-for-update'
+    # The version people have now is the one the website announces: it is fetched as the app would and updated from.
+    $published = Get-Content -LiteralPath (Join-Path $root 'website\updates\latest.json') -Raw | ConvertFrom-Json
+    $publishedInstaller = Join-Path $env:RUNNER_TEMP ('published-' + [Guid]::NewGuid().ToString('N') + '-setup.exe')
+    Invoke-WebRequest ('https://clipdock-d6z.pages.dev' + $published.files.'win-x64'.url) -OutFile $publishedInstaller
+    Assert-True ((Get-FileHash -LiteralPath $publishedInstaller -Algorithm SHA256).Hash -eq $published.files.'win-x64'.sha256) 'The published installer does not match its checksum.'
+    Invoke-Setup $publishedInstaller '07-install-for-update'
     Assert-Installed
     $installedApp = Join-Path $installRoot 'ClipDock.exe'
+    Assert-True ((Get-Item -LiteralPath $installedApp).VersionInfo.ProductVersion.StartsWith($published.version)) 'The published installer holds another version.'
     # A copy running from another folder, as in another account's session, uses none of the installed files.
     $otherData = Join-Path $env:RUNNER_TEMP ('clipdock-other-' + [Guid]::NewGuid().ToString('N'))
     $other = Start-Process -FilePath (Join-Path $portable 'ClipDock.exe') -ArgumentList @('--data-dir', "`"$otherData`"", '--background') -PassThru
@@ -269,6 +275,9 @@ try {
         }
         Assert-True ($relaunched.Count -eq 1) 'Setup did not open ClipDock again after the automatic update.'
         Assert-True (-not $other.HasExited) 'The copy in another folder did not stay open during the update.'
+        $updated = (Get-Item -LiteralPath $installedApp).VersionInfo.ProductVersion
+        Assert-True ($updated.StartsWith($version)) "The update left version $updated."
+        Write-Output "PASS the published version $($published.version) updates to $version"
         Write-Output 'PASS automatic update waits for the app, installs silently beside another copy and opens ClipDock again'
         $blocked = Start-Process -FilePath $InstallerPath -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-',
             "/LOG=`"$(Join-Path $logs '08-install-while-running.log')`"") -PassThru -WindowStyle Hidden

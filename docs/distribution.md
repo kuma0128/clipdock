@@ -60,9 +60,12 @@ Google Search ConsoleとBing Webmaster Toolsへの登録はアカウントが必
 リポジトリのルートでPowerShell 7から実行します。証明書とSignToolは不要です。
 
 ```powershell
+$env:CLIPDOCK_RELEASE_BUILD = '1'
 .\scripts\build.ps1
 .\scripts\build-installer.ps1 -AllowUnsignedRelease
 ```
+
+`CLIPDOCK_RELEASE_BUILD` は、版数を上げてからサイトに新しいファイル名とSHA-256を載せるまでの間、サイトのテストを省きます。GitHub Actionsでは、タグ `v<version>` と「Release ClipDock …」のコミットで自動で省きます。サイトを更新するコミットでは省かれないので、公開前に必ず確認されます。
 
 出力先は `artifacts\installer\release\ClipDock-<version>-win-x64-unsigned-setup.exe` と、その `.sha256` ファイルです。インストーラーとアンインストーラーは未署名です。`-CertificateThumbprint` や `-AllowUnsignedDevelopment` とは併用できません。
 

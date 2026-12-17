@@ -9,6 +9,9 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+env:
+  # A release is built before the website can show its files and checksums; the next commit publishes them.
+  CLIPDOCK_RELEASE_BUILD: ${{ (startsWith(github.ref, 'refs/tags/v') || startsWith(github.event.head_commit.message, 'Release ClipDock ')) && '1' || '' }}
 # A newer push to the same branch or pull request replaces the run in progress. Release tags always finish.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
