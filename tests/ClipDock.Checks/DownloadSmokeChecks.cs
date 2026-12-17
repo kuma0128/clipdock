@@ -130,9 +130,12 @@ internal static class DownloadSmokeChecks
             // What an interrupted attempt leaves must never pass for the finished file: a half-converted MP3, or the beginning of
             // a video that is another one by now.
             var converting = Job("/convert/long.m4a", "mp3");
+            var told = false;
+            converting.PropertyChanged += (_, e) => told |= e.PropertyName == nameof(DownloadItem.Detail) && converting.State == "converting" && System.Text.RegularExpressions.Regex.IsMatch(converting.Detail, @"00:\d\d:\d\d|\d+%");
             var conversion = Enqueue(converting);
             await Until(() => converting.State is "converting" or "completed");
-            await Task.Delay(700);
+            await Until(() => told || converting.State != "converting");
+            if (!told) throw new Exception("How far the conversion is was never shown: " + converting.Detail);
             conversion.Cancel(); await conversion.Completion;
             if (converting.State != "cancelled") throw new Exception("The conversion was too fast to be stopped: " + converting.State);
             converting.State = "queued";

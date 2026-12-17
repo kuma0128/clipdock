@@ -140,6 +140,7 @@ public static partial class DownloadEngine
             work.EngineStarted(process);
             var source = default(JsonElement);
             string?[] tracks = [];
+            var conversion = Path.Combine(work.Location, DownloadPlan.ConversionFile);
             void Stop() { try { if (!process.HasExited) process.Kill(true); } catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or AggregateException) { } }
             // Nothing is ever typed into the engine: an immediate EOF makes any prompt fail fast instead of hanging the queue.
             try { process.StandardInput.Close(); } catch (IOException) { }
@@ -174,7 +175,13 @@ public static partial class DownloadEngine
                                 (progress.SecondsRemaining is > 0 ? ClipDock.Core.Localization.Format($"  ·  残り約 {Clock(progress.SecondsRemaining.Value)}") : ""));
                         });
                     }
-                    else if (line.StartsWith("CLIPDOCK_ENTRY ", StringComparison.Ordinal)) { interruption = ""; progressTracker.StartEntry(line[15..]); }
+                    else if (line.StartsWith("CLIPDOCK_ENTRY ", StringComparison.Ordinal))
+                    {
+                        interruption = "";
+                        progressTracker.StartEntry(line[15..]);
+                        // About the video before this one.
+                        try { File.Delete(conversion); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+                    }
                     else if (line.StartsWith("CLIPDOCK_SOURCE ", StringComparison.Ordinal))
                     {
                         source = default;
@@ -228,6 +235,28 @@ public static partial class DownloadEngine
                     return true;
                 }
             }
+            // Converting an hour of video takes minutes, in which the engine is silent.
+            async Task WatchConversionAsync(CancellationToken ended)
+            {
+                while (true)
+                {
+                    try { await Task.Delay(500, ended); } catch (OperationCanceledException) { return; }
+                    if (ConversionProgress.Read(conversion) is not { } done) continue;
+                    lock (lineGate)
+                    {
+                        var length = Length();
+                        var text = length <= 0 ? ClipDock.Core.Localization.Text("結合・変換を処理中です。完了までお待ちください…") + "  " + Clock(done.Seconds) : $"{Math.Min(done.Seconds / length * 100, 100):0}%" +
+                            (done.Speed > 0 && done.Seconds < length ? ClipDock.Core.Localization.Format($"  ·  残り約 {Clock((length - done.Seconds) / done.Speed)}") : "");
+                        var position = progressTracker.Entries > 1 ? $"{progressTracker.Entry}/{progressTracker.Entries}  ·  " : "";
+                        dispatch(() => { if (item.State == "converting") item.Detail = position + text; });
+                    }
+                }
+            }
+            double Length()
+            {
+                try { return source.ValueKind == JsonValueKind.Object && source.TryGetProperty("duration", out var value) && value.ValueKind == JsonValueKind.Number ? value.GetDouble() : 0; }
+                catch (Exception ex) when (ex is InvalidOperationException or FormatException) { return 0; }
+            }
             async Task ReadOutput()
             {
                 while (await process.StandardOutput.ReadLineAsync() is { } line) HandleLine(line);
@@ -248,8 +277,12 @@ public static partial class DownloadEngine
             }
             var stdout = ReadOutput();
             var stderr = ReadErrors();
+            using var ended = new CancellationTokenSource();
+            var watch = WatchConversionAsync(ended.Token);
             await process.WaitForExitAsync(CancellationToken.None);
             await Task.WhenAll(stdout, stderr);
+            ended.Cancel();
+            await watch;
             return process.ExitCode;
         }
     }

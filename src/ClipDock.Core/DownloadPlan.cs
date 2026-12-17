@@ -24,6 +24,9 @@ public static class DownloadPlan
     // not what a video page's URL asks for; it ends here instead of filling the disk.
     public const int MaxEntries = 20;
 
+    // Written by FFmpeg in the work folder while it converts; see ConversionProgress.
+    public const string ConversionFile = "clipdock.progress";
+
     public static ProcessStartInfo Create(DownloadRequest input, string tools, string output, string jobId, string? cookieFile = null, IReadOnlyList<string>? delivered = null)
     {
         var request = input.Validated();
@@ -60,10 +63,12 @@ public static class DownloadPlan
             "--print", "after_move:CLIPDOCK_FILE %(filepath)j"];
         foreach (var arg in args) start.ArgumentList.Add(arg);
         if (far) { start.ArgumentList.Add("--paths"); start.ArgumentList.Add(work); }
+        // Named without its folder, which is the one FFmpeg works in; a path could hold spaces and quotes.
+        const string report = "-progress " + ConversionFile;
         string[] formatArgs = request.Format == "mp3"
-            ? ["--format", "ba/b", "--extract-audio", "--audio-format", "mp3", "--audio-quality", "0", .. Tags]
+            ? ["--format", "ba/b", "--extract-audio", "--audio-format", "mp3", "--audio-quality", "0", .. Tags, .. far ? Array.Empty<string>() : ["--postprocessor-args", "ExtractAudio+ffmpeg_o:" + report]]
             : ["--format", "bv*+ba/b", "--format-sort", FormatSort(request.Quality),
-                "--merge-output-format", "mp4", "--recode-video", "mp4", "--postprocessor-args", "VideoConvertor+ffmpeg_o:" + Conversion];
+                "--merge-output-format", "mp4", "--recode-video", "mp4", "--postprocessor-args", "VideoConvertor+ffmpeg_o:" + Conversion + (far ? "" : " " + report)];
         foreach (var arg in formatArgs) start.ArgumentList.Add(arg);
         start.ArgumentList.Add("--no-plugin-dirs");
         // Videos of the page that were saved by an earlier attempt, by place and id. One with other characters is fetched again and
@@ -178,6 +183,38 @@ public sealed record DownloadProgress(double Percent, double BytesPerSecond, dou
         }
         catch (JsonException) { return null; }
         catch (InvalidOperationException) { return null; }
+    }
+}
+
+// How far FFmpeg is with a conversion, which the engine itself says nothing about: the seconds that are done, and how many of
+// them it does in one (0: not known).
+public sealed record ConversionProgress(double Seconds, double Speed)
+{
+    public static ConversionProgress? Read(string file)
+    {
+        try
+        {
+            using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            // The newest report is at the end, a few hundred characters long.
+            stream.Seek(-Math.Min(stream.Length, 2000), SeekOrigin.End);
+            using var reader = new StreamReader(stream);
+            return Parse(reader.ReadToEnd());
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    // Reports of "name=value" lines, each closed by a line "progress=...".
+    public static ConversionProgress? Parse(string text)
+    {
+        var end = text.LastIndexOf("progress=", StringComparison.Ordinal);
+        if (end < 0) return null;
+        double Last(string name)
+        {
+            var at = text.LastIndexOf(name, end, StringComparison.Ordinal);
+            return at >= 0 && double.TryParse(text[(at + name.Length)..].Split('\n')[0].Trim().TrimEnd('x'), System.Globalization.CultureInfo.InvariantCulture, out var value) && double.IsFinite(value) ? value : 0;
+        }
+        var seconds = Last("out_time_us=") / 1_000_000;
+        return seconds > 0 ? new(seconds, Math.Max(0, Last("speed="))) : null;
     }
 }
 

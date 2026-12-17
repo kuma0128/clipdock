@@ -439,6 +439,7 @@ Check("CLI uses discrete arguments and URL terminator, ignores external configs"
     Assert(start.ArgumentList.Contains("bv*+ba/b"));
     // Given to the engine as one argument, which it takes apart at spaces: none of its parts may hold a space or a quote.
     var conversion = start.ArgumentList[start.ArgumentList.IndexOf("--postprocessor-args") + 1];
+    Assert(conversion.EndsWith(" -progress clipdock.progress", StringComparison.Ordinal));
     Assert(conversion.StartsWith("VideoConvertor+ffmpeg_o:-map -0 -map 0:V:0? -map 0:a? -vf crop=", StringComparison.Ordinal) && conversion.Contains(" -pix_fmt yuv420p ") && !conversion.Contains('"') && !conversion.Contains('\''));
     Assert(start.ArgumentList.Contains("--recode-video") && start.ArgumentList.Contains("--abort-on-unavailable-fragments"));
     Assert(start.ArgumentList[start.ArgumentList.IndexOf("--concurrent-fragments") + 1] == "4");
@@ -456,6 +457,16 @@ Check("a chosen quality comes before every other preference and never rules a vi
         Assert(quality == "best" == fields.IndexOf("hdr:12") < fields.IndexOf("vcodec:h264"), "HDR before a codec that plays everywhere only for the best quality");
         Assert(fields[0] == "lang" && (quality == "best" ? fields[1] == "quality" && fields[2] == "res" : fields[1] == "res:" + quality && fields[2] == "quality"));
     }
+});
+Check("the newest complete report of a conversion counts, whatever else is in the file", () =>
+{
+    const string first = "frame=255\nfps=0.00\nout_time_us=10880000\nout_time=00:00:10.880000\nspeed=21.2x\nprogress=continue\n";
+    Assert(ConversionProgress.Parse(first) == new ConversionProgress(10.88, 21.2));
+    Assert(ConversionProgress.Parse(first + first.Replace("10880000", "43050667").Replace("21.2x", "  21x").ReplaceLineEndings("\r\n")) == new ConversionProgress(43.050667, 21));
+    Assert(ConversionProgress.Parse(first + "frame=900\nout_time_us=93") == new ConversionProgress(10.88, 21.2), "a report still being written");
+    Assert(ConversionProgress.Parse(first.Replace("21.2x", "N/A")) == new ConversionProgress(10.88, 0));
+    foreach (var nothing in new[] { "", "frame=1\n", first.Replace("10880000", "N/A"), first.Replace("10880000", "-20") }) Assert(ConversionProgress.Parse(nothing) is null, nothing);
+    Assert(ConversionProgress.Read(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"))) is null);
 });
 Check("format sort ranks resolution above the H.264/AAC preference", () =>
 {
