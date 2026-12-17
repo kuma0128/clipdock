@@ -110,6 +110,16 @@ internal static class DownloadSmokeChecks
             if (cancelled.State != "completed") throw new Exception("Retry failed: " + cancelled.Detail);
             Console.WriteLine("PASS cancellation is isolated and the same job can resume");
 
+            var broadcast = Job("/live/live.m3u8");
+            jobs.Remove(broadcast); // Without sound, which the last check expects.
+            var recording = false;
+            broadcast.PropertyChanged += (_, e) => recording |= e.PropertyName == nameof(DownloadItem.Detail) && broadcast.Detail.StartsWith("ライブ配信を録画しています") && broadcast.Detail.Contains("  00:00:0");
+            await Enqueue(broadcast).Completion.WaitAsync(TimeSpan.FromSeconds(60));
+            var recorded = broadcast.State == "completed" ? (await ProbeAsync(broadcast.FilePath, "stream=nb_read_packets", "csv=p=0", ["-count_packets"])).Trim() : broadcast.Detail;
+            // It begins a little before the moment it is joined, at a piece of ten frames, and the last of them is there.
+            if (!int.TryParse(recorded, out var live) || live is < 60 or > 120 || live % 10 != 0 || !recording) throw new Exception($"A live stream of 120 frames: {recorded}; said so: {recording}");
+            Console.WriteLine("PASS a live stream is recorded to its end and says so");
+
             // A segmented video with one piece missing: the others arrive, and the retry must not skip any. The engine's own
             // note of where to resume is wrong most of the time then.
             async Task<string> FramesAsync(int missing)

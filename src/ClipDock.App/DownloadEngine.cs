@@ -35,6 +35,8 @@ public static partial class DownloadEngine
     [GeneratedRegex(@"^\[download\] Got error: (.*?)\.? ?Giving up after \d+ retries")]
     private static partial Regex GaveUpPattern();
 
+    private const string LiveNote = "ライブ配信を録画しています。配信が終わるまで続きます。";
+
     public static async Task RunAsync(DownloadItem item, string tools, Action<Action> dispatch, CancellationToken ct,
         Func<DownloadRequest, CancellationToken, Task<SessionCookieFile?>>? sessionProvider = null)
     {
@@ -140,6 +142,7 @@ public static partial class DownloadEngine
             work.EngineStarted(process);
             var source = default(JsonElement);
             string?[] tracks = [];
+            var live = false;
             var conversion = Path.Combine(work.Location, DownloadPlan.ConversionFile);
             void Stop() { try { if (!process.HasExited) process.Kill(true); } catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or AggregateException) { } }
             // Nothing is ever typed into the engine: an immediate EOF makes any prompt fail fast instead of hanging the queue.
@@ -184,8 +187,10 @@ public static partial class DownloadEngine
                     }
                     else if (line.StartsWith("CLIPDOCK_SOURCE ", StringComparison.Ordinal))
                     {
-                        source = default;
+                        (source, live) = (default, false);
                         source = JsonSerializer.Deserialize<JsonElement>(line[16..]);
+                        live = source.ValueKind == JsonValueKind.Object && source.TryGetProperty("is_live", out var now) && now.ValueKind == JsonValueKind.True;
+                        if (live) dispatch(() => item.Detail = position + ClipDock.Core.Localization.Text(LiveNote));
                     }
                     else if (line.StartsWith("CLIPDOCK_ADDRESSES ", StringComparison.Ordinal))
                     {
@@ -235,7 +240,7 @@ public static partial class DownloadEngine
                     return true;
                 }
             }
-            // Converting an hour of video takes minutes, in which the engine is silent.
+            // Converting an hour of video takes minutes, in which the engine is silent; so it is while it records a live stream.
             async Task WatchConversionAsync(CancellationToken ended)
             {
                 while (true)
@@ -248,7 +253,8 @@ public static partial class DownloadEngine
                         var text = length <= 0 ? ClipDock.Core.Localization.Text("結合・変換を処理中です。完了までお待ちください…") + "  " + Clock(done.Seconds) : $"{Math.Min(done.Seconds / length * 100, 100):0}%" +
                             (done.Speed > 0 && done.Seconds < length ? ClipDock.Core.Localization.Format($"  ·  残り約 {Clock((length - done.Seconds) / done.Speed)}") : "");
                         var position = progressTracker.Entries > 1 ? $"{progressTracker.Entry}/{progressTracker.Entries}  ·  " : "";
-                        dispatch(() => { if (item.State == "converting") item.Detail = position + text; });
+                        var recording = live;
+                        dispatch(() => { if (item.State == "converting") item.Detail = position + text; else if (recording) item.Detail = position + ClipDock.Core.Localization.Text(LiveNote) + "  " + Clock(done.Seconds); });
                     }
                 }
             }

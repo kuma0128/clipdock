@@ -989,6 +989,11 @@
     "已保存 {0} 个  ·  失败 {1} 个",
     "{0} guardados  ·  {1} fallidos"
   ],
+  "ライブ配信を録画しています。配信が終わるまで続きます。": [
+    "Recording a live stream. It goes on until the stream ends.",
+    "正在录制直播，直到直播结束。",
+    "Grabando una emisión en directo. Continuará hasta que termine."
+  ],
   "通信が途切れました。再接続しています…": [
     "Connection lost. Reconnecting…",
     "连接中断，正在重新连接…",

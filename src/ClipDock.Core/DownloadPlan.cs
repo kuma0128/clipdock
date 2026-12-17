@@ -34,7 +34,7 @@ public static class DownloadPlan
     // not what a video page's URL asks for; it ends here instead of filling the disk.
     public const int MaxEntries = 20;
 
-    // Written by FFmpeg in the work folder while it converts; see ConversionProgress.
+    // Written by FFmpeg in the work folder while it converts or records a live stream; see ConversionProgress.
     public const string ConversionFile = "clipdock.progress";
 
     public static ProcessStartInfo Create(DownloadRequest input, string tools, string output, string jobId, string? cookieFile = null, IReadOnlyList<string>? delivered = null)
@@ -68,13 +68,14 @@ public static class DownloadPlan
             "--progress-template", "download:CLIPDOCK_PROGRESS %(progress)j",
             "--print", "before_dl:CLIPDOCK_ENTRY %(.{playlist_index,n_entries,playlist_title})j",
             "--print", "before_dl:CLIPDOCK_TITLE %(title)j",
-            "--print", "before_dl:CLIPDOCK_SOURCE %(.{playlist_index,id,title,extractor_key,timestamp,filesize,duration,format_id,url})j",
+            "--print", "before_dl:CLIPDOCK_SOURCE %(.{playlist_index,id,title,extractor_key,timestamp,filesize,duration,is_live,format_id,url})j",
             "--print", "before_dl:CLIPDOCK_ADDRESSES %(requested_formats.:.url)j", "--print", "before_dl:CLIPDOCK_NAME %(filename)j", "--print", "before_dl:CLIPDOCK_PARTS %(requested_formats.:.format_id)j",
             "--print", "after_move:CLIPDOCK_FILE %(filepath)j"];
         foreach (var arg in args) start.ArgumentList.Add(arg);
         if (far) { start.ArgumentList.Add("--paths"); start.ArgumentList.Add(work); }
         // Named without its folder, which is the one FFmpeg works in; a path could hold spaces and quotes.
         const string report = "-progress " + ConversionFile;
+        if (!far) { start.ArgumentList.Add("--downloader-args"); start.ArgumentList.Add("ffmpeg_o:" + report); }
         string[] formatArgs = request.Format == "mp3"
             ? ["--format", "ba/b", "--extract-audio", "--audio-format", "mp3", "--audio-quality", "0", .. Tags, .. far ? Array.Empty<string>() : ["--postprocessor-args", "ExtractAudio+ffmpeg_o:" + report]]
             : ["--format", FormatChoice(request.Quality), "--format-sort", FormatSort(request.Quality),

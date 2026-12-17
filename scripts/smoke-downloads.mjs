@@ -44,6 +44,16 @@ fs.writeFileSync(path.join(fixture, "several.html"), page("Three clips", ["clip1
 fs.writeFileSync(path.join(fixture, "a-post-whose-address-is-longer-than-a-file-name-may-keep-of-it.html"), page("長い投稿のタイトル".repeat(8), ["clip1.mp4", "clip2.mp4", "clip3.mp4"]));
 fs.writeFileSync(path.join(fixture, "partly.html"), page("Two of three", ["clip1.mp4", "gone.mp4", "clip3.mp4"]));
 
+// A live stream of six seconds, whose pieces appear as time goes by and which then ends.
+let liveSince = 0;
+const livePieces = fs.readFileSync(path.join(fixture, "pieces.m3u8"), "utf8").match(/#EXTINF:[^\n]*\n[^\n]*\.ts\n/g).slice(0, 12);
+fs.writeFileSync(path.join(fixture, "live.m3u8"), "");
+function livePlaylist() {
+  liveSince ||= Date.now();
+  const there = Math.min(livePieces.length, 4 + Math.floor((Date.now() - liveSince) / 500));
+  return "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:1\n#EXT-X-MEDIA-SEQUENCE:0\n" + livePieces.slice(0, there).join("") + (there === livePieces.length ? "#EXT-X-ENDLIST\n" : "");
+}
+
 let flaky = 0;
 const released = new Set();
 const active = new Map(); let maxConcurrentJobs = 0;
@@ -56,6 +66,7 @@ const server = http.createServer((req, res) => {
   }
   // "/release/slow-changed" puts another video behind the same address.
   const data = fs.readFileSync(path.join(fixture, job === "slow-changed" && released.has(job) ? "other.mp4" : name));
+  if (name === "live.m3u8") { res.writeHead(200, { "Content-Type": "application/vnd.apple.mpegurl" }); res.end(livePlaylist()); return; }
   if (name === "long.m4a" && req.method === "GET") { res.writeHead(200, { "Content-Type": "audio/mp4", "Content-Length": data.length }); res.end(data); return; }
   // All pieces come at once except one, which is refused until the save has failed ("/release" ends that).
   if (job.startsWith("pieces") && name.endsWith(".ts")) {
