@@ -73,7 +73,10 @@ jobs:
               if name != "fragments.mp4" { precondition(tracks.contains { $0.mediaType == .audio }) }
               if name == "segments.mp4" { precondition((1.0...1.5).contains(duration)) }
               if name == "packed.mp4" {
-                  for track in tracks { precondition((1.0...1.5).contains(try await track.load(.timeRange).duration.seconds)) }
+                  for track in tracks {
+                      let length = try await track.load(.timeRange).duration.seconds
+                      precondition((1.0...1.5).contains(length))
+                  }
               }
           }
           if CommandLine.arguments[2] == "1" {
