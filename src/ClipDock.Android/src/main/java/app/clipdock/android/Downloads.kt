@@ -39,6 +39,10 @@ internal class Downloads(private val app: Application) {
     private val library = MediaFiles(app)
     private val work = File(app.cacheDir, "transfer")
     private var cancellation: AtomicBoolean? = null
+    private var hold: Hold? = null
+    /** Whether someone has the app in front of them. */
+    var visible = false
+    val held get() = hold != null
     var files by mutableStateOf(emptyList<SavedFile>())
         private set
     var status by mutableStateOf<Int?>(null)
@@ -78,11 +82,12 @@ internal class Downloads(private val app: Application) {
         val stop = AtomicBoolean(false)
         cancellation = stop
         error = null
-        percent = null
-        status = R.string.checking_link
+        tell(R.string.checking_link, null)
+        TransferService.request(app)
         worker.execute {
+            var name = ""
             val failure = try {
-                save(link, stop)
+                name = save(link, stop)
                 null
             } catch (_: CancellationException) {
                 null
@@ -101,25 +106,52 @@ internal class Downloads(private val app: Application) {
                 percent = null
                 error = if (stop.get()) null else failure
                 refresh()
+                val ended = hold
+                hold = null
+                if (ended == null) TransferService.withdraw(app) // It has not started yet.
+                else ended.end(when {
+                    visible || stop.get() -> null
+                    failure != null -> "ClipDock" to app.getString(failure)
+                    else -> name to app.getString(R.string.saved_files)
+                })
             }
         }
     }
 
-    fun cancel() {
-        cancellation?.set(true)
-        status = R.string.cancelling
+    private fun tell(text: Int, value: Int?) {
+        status = text
+        percent = value
+        hold?.show(text, value)
     }
 
-    private fun save(link: String, stop: AtomicBoolean) {
+    /** False when there is nothing left to stay for. */
+    fun hold(new: Hold): Boolean {
+        if (cancellation == null) return false
+        hold = new
+        new.show(status ?: R.string.downloading, percent)
+        return true
+    }
+
+    fun release(stoppedByUser: Boolean) {
+        hold = null
+        if (stoppedByUser) cancel()
+    }
+
+    fun cancel() {
+        val stop = cancellation ?: return
+        stop.set(true)
+        tell(R.string.cancelling, percent)
+    }
+
+    /** Returns the name of the saved file. */
+    private fun save(link: String, stop: AtomicBoolean): String {
         fun checkCancelled() { if (stop.get()) throw CancellationException() }
         if (!work.mkdirs() && !work.isDirectory) throw IOException("Cannot create work directory")
         if (!Python.isStarted()) Python.start(AndroidPlatform(app))
         val listener = TransferProgress(stop) { value ->
             main.post {
-                if (cancellation === stop && !stop.get()) {
-                    if (value >= 0) status = R.string.downloading
-                    percent = value.takeIf { it >= 0 }
-                }
+                if (cancellation === stop && !stop.get())
+                    tell(if (value >= 0) R.string.downloading else status ?: R.string.checking_link, value.takeIf { it >= 0 })
             }
         }
         val callback = PyObject.fromJava(listener)["update"] ?: error("Missing progress callback")
@@ -133,9 +165,9 @@ internal class Downloads(private val app: Application) {
         }
         val names = media.getJSONArray("files")
         val parts = (0 until names.length()).map { File(work, names.getString(it)) }
-        main.post { if (!stop.get()) { status = R.string.saving_file; percent = null } }
+        main.post { if (!stop.get()) tell(R.string.saving_file, null) }
         val file = finishMedia(parts, media.optBoolean("remux"), work, ::checkCancelled)
         checkCancelled()
-        library.publish(file, media.getString("title"), ::checkCancelled)
+        return library.publish(file, media.getString("title"), ::checkCancelled)
     }
 }

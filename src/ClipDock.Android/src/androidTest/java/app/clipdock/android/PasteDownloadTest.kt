@@ -1,5 +1,7 @@
 package app.clipdock.android
 
+import android.app.Notification
+import android.app.NotificationManager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
@@ -126,5 +128,24 @@ class PasteDownloadTest {
         paste("$origin/empty")
         assertTrue(device.wait(Until.hasObject(By.text(context.getString(R.string.error_download))), 30000))
         assertEquals(ids, library.saved().map { it.uri })
+
+        // With another app in front and the screen off it goes on, and says how far it is and what came of it.
+        val notifications = context.getSystemService(NotificationManager::class.java)
+        fun titles() = notifications.activeNotifications.map { it.notification.extras.getCharSequence(Notification.EXTRA_TITLE).toString() }
+        fun until(what: String, seconds: Int, condition: () -> Boolean) {
+            val deadline = SystemClock.elapsedRealtime() + seconds * 1000
+            while (!condition()) {
+                assertTrue("$what; notifications: ${titles()}", SystemClock.elapsedRealtime() < deadline)
+                SystemClock.sleep(200)
+            }
+        }
+        paste("$origin/slow.wav")
+        until("Android keeps the transfer running", 20) { (context.applicationContext as ClipDock).downloads.held }
+        device.pressHome()
+        until("The progress is shown outside the app", 20) { context.getString(R.string.downloading) in titles() }
+        device.sleep()
+        until("The file is saved with the screen off", 60) { library.saved().any { it.name.startsWith("slow") } }
+        until("The result is told", 10) { titles().any { it.startsWith("slow") } }
+        device.wakeUp()
     }
 }

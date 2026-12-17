@@ -16,7 +16,8 @@ mkdir -p "$output"
 "$project/gradlew" -p "$project" "-PandroidTestVariant=$variant" "assemble$task" "assemble${task}AndroidTest"
 app=$(find "$project/build/outputs/apk/$variant" -maxdepth 1 -name '*.apk')
 tests=$(find "$project/build/outputs/apk/androidTest/$variant" -maxdepth 1 -name '*.apk')
-adb install -r "$app"
+# -g: without the question about notifications, which would cover the app.
+adb install -r -g "$app"
 adb install -r -t "$tests"
 uv run --no-project python "$root/tests/iOS/fixture.py" > "$output/fixture.log" 2>&1 &
 fixture=$!

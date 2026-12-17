@@ -51,7 +51,8 @@ internal class MediaFiles(context: Context) {
         for (entry in entries(true)) resolver.delete(entry.uri, null, null)
     }
 
-    fun publish(file: File, title: String, checkCancelled: () -> Unit) {
+    /** Returns the name it is saved under. */
+    fun publish(file: File, title: String, checkCancelled: () -> Unit): String {
         val extension = file.extension.lowercase()
         // Keep long multibyte titles and the extension within filesystem filename limits.
         val cleaned = title.replace(Regex("[\\p{Cntrl}/\\\\:]"), " ").trim(' ', '.').ifBlank { "ClipDock" }
@@ -82,6 +83,7 @@ internal class MediaFiles(context: Context) {
             values.put(Col.IS_PENDING, 0)
             if (resolver.update(uri, values, null, null) != 1) throw IOException("Download disappeared")
             published = true
+            return "$name.$extension"
         } finally {
             if (!published) resolver.delete(uri, null, null)
         }

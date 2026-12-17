@@ -1,14 +1,17 @@
 package app.clipdock.android
 
+import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -33,6 +36,7 @@ import androidx.compose.ui.unit.sp
 
 class MainActivity : ComponentActivity() {
     private val downloads get() = (application as ClipDock).downloads
+    private val askToNotify = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -58,7 +62,21 @@ class MainActivity : ComponentActivity() {
         downloads.refresh()
     }
 
+    override fun onStart() {
+        super.onStart()
+        downloads.visible = true
+    }
+
+    override fun onStop() {
+        downloads.visible = false
+        super.onStop()
+    }
+
     private fun paste() {
+        // For the progress while another app is in front. Asked once; saving does not depend on the answer.
+        val permission = Manifest.permission.POST_NOTIFICATIONS
+        if (checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED && !shouldShowRequestPermissionRationale(permission))
+            askToNotify.launch(permission)
         val clip = getSystemService(ClipboardManager::class.java).primaryClip
         val item = if (clip != null && clip.itemCount > 0) clip.getItemAt(0) else null
         downloads.paste((item?.text ?: item?.uri)?.toString().orEmpty())
