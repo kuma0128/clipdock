@@ -44,6 +44,8 @@ internal static class LibraryChecks
                 ("<https://example.com/v>", ["https://example.com/v"]), ("\"https://example.com/v?a=1\"", ["https://example.com/v?a=1"]), ("(https://example.com/a_(b))", ["https://example.com/a_(b)"]),
                 ("https://example.com/a_(b)", ["https://example.com/a_(b)"]), ("https://web.archive.org/web/2020/https://example.com/v", ["https://web.archive.org/web/2020/https://example.com/v"]),
                 ("https://ja.wikipedia.org/wiki/モーニング娘。", ["https://ja.wikipedia.org/wiki/モーニング娘。"]), ("view-source:https://example.com/v", ["https://example.com/v"]),
+                ("見て https://example.com/v.", ["https://example.com/v"]), ("(see https://example.com/v)", ["https://example.com/v"]), ("**https://example.com/v**", ["https://example.com/v"]),
+                ("映画 https://en.wikipedia.org/wiki/Alien_(film)", ["https://en.wikipedia.org/wiki/Alien_(film)"]), ("https://example.com/a. https://example.com/b", ["https://example.com/a.", "https://example.com/b"]),
                 ("(https://youtu.be/ID).", ["https://youtu.be/ID"]), ("“https://example.com/v”", ["https://example.com/v"]), ("*https://example.com/v*", ["https://example.com/v"]),
                 ("<a href=\"https://example.com/v\">動画</a>", ["https://example.com/v"]), ("blob:https://www.youtube.com/6b0c", ["blob:https://www.youtube.com/6b0c"]),
                 // Nothing that is not clearly an address becomes one.

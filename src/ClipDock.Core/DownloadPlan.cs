@@ -14,18 +14,18 @@ public static class DownloadPlan
     public static string FormatSort(string quality) => quality == "best" ? "lang,quality,res,fps,hdr:12,vcodec:h264,acodec:aac"
         : $"lang,res:{quality},quality,vcodec:h264,fps,hdr:12,acodec:aac";
     // Up to 1080p a video this computer plays counts more than the largest one: many sites have their largest in HEVC, VP9 or
-    // AV1 alone, of which some players show no picture. H.264, and HEVC where it plays, comes first as long as it has half of
-    // the chosen quality. Only what is known to be that: the chosen quality stays the limit, and a preview or a copy with a
-    // watermark (TikTok's "download"), which tell no size, do not pass for the video. Otherwise everything is open, as ever.
-    public static string FormatChoice(string quality, bool hevc)
+    // AV1 alone, of which some players show no picture. What plays (see VideoDecoders) comes first unless it is much smaller
+    // than the chosen quality. Only what is known to be that: the chosen quality stays the limit, and a preview or a copy with
+    // a watermark (TikTok's "download"), which tell no size, do not pass for the video. Otherwise everything is open, as ever.
+    public static string FormatChoice(string quality, string playable)
     {
         const string any = "bv*+ba/b";
-        if (quality is not ("1080" or "720" or "480")) return any;
-        var limit = int.Parse(quality, System.Globalization.CultureInfo.InvariantCulture);
-        var plays = $"[ext=mp4][vcodec~='^(avc|h264{(hevc ? "|hvc|h265" : "")})'][format_note!*=?watermark]";
+        var (limit, least) = quality switch { "1080" => (1080, 540), "720" => (720, 480), "480" => (480, 360), _ => (0, 0) };
+        if (limit == 0) return any;
+        var plays = $"[ext=mp4][vcodec~='^({playable})'][format_note!*=?watermark]";
         // The shorter side is the height, or the width of an upright video.
         return string.Join('/', new[] { ("[aspect_ratio>=1]", "height"), ("[aspect_ratio<1]", "width") }
-            .Select(shape => $"{plays}{shape.Item1}[{shape.Item2}>={limit / 2}][{shape.Item2}<={limit}]").Select(kind => $"bv*{kind}+ba/b{kind}").Append(any));
+            .Select(shape => $"{plays}{shape.Item1}[{shape.Item2}>={least}][{shape.Item2}<={limit}]").Select(kind => $"bv*{kind}+ba/b{kind}").Append(any));
     }
     // Title, artist and date for music players. Not the page's address, which can carry a signature, nor its description.
     private static readonly string[] Tags = ["--embed-metadata", .. new[] { "comment", "purl", "description", "synopsis" }.SelectMany(tag => new[] { "--parse-metadata", $":(?P<meta_{tag}>)" })];
@@ -82,7 +82,7 @@ public static class DownloadPlan
         if (!far) { start.ArgumentList.Add("--downloader-args"); start.ArgumentList.Add("ffmpeg_o:" + report); }
         string[] formatArgs = request.Format == "mp3"
             ? ["--format", "ba/b", "--extract-audio", "--audio-format", "mp3", "--audio-quality", "0", .. Tags, .. far ? Array.Empty<string>() : ["--postprocessor-args", "ExtractAudio+ffmpeg_o:" + report]]
-            : ["--format", FormatChoice(request.Quality, VideoDecoders.Hevc), "--format-sort", FormatSort(request.Quality),
+            : ["--format", FormatChoice(request.Quality, VideoDecoders.Playable), "--format-sort", FormatSort(request.Quality),
                 "--merge-output-format", "mp4", "--recode-video", "mp4", "--postprocessor-args", "VideoConvertor+ffmpeg_o:" + Conversion + (far ? "" : " " + report)];
         foreach (var arg in formatArgs) start.ArgumentList.Add(arg);
         start.ArgumentList.Add("--no-plugin-dirs");

@@ -44,22 +44,25 @@ public sealed record DownloadRequest
     {
         var value = (text ?? "").Trim();
         var parts = value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-        var links = parts.Select(LinkIn).Where(link => IsWebUrl(link)).Distinct().ToArray();
+        // With words around it a link ends where the sentence does.
+        var sentence = parts.Any(part => !part.StartsWith("http", StringComparison.OrdinalIgnoreCase));
+        var links = parts.Select(part => LinkIn(part, sentence)).Where(link => IsWebUrl(link)).Distinct().ToArray();
         if (links.Length > 0) return links!;
         var bare = parts.Length == 1 && !value.Contains(':') && !value.Contains('\\') && value.Split('/', '?', '#')[0] is var host && host.Contains('.') && !host.Contains('@');
         return [bare && IsWebUrl("https://" + value) ? "https://" + value : value];
     }
-    private static string? LinkIn(string part)
+    private static string? LinkIn(string part, bool sentence)
     {
         var start = new[] { "http://", "https://" }.Select(scheme => part.IndexOf(scheme, StringComparison.OrdinalIgnoreCase)).Where(at => at >= 0).DefaultIfEmpty(-1).Min();
-        if (start <= 0) return start < 0 ? null : part;
-        // An address that exists inside its page only; the page's own is needed.
-        if (part[..start].EndsWith("blob:", StringComparison.OrdinalIgnoreCase)) return null;
-        // In the middle of a sentence it ends with the sentence: at characters no browser leaves in an address as they are, or
-        // at the bracket that was opened before it.
-        const string brackets = "()[]''**";
-        var link = part[start..].Split([.. "、。，！？「」『』【】（）《》〈〉…<>\"“”‘’"])[0].TrimEnd('.', ',', ';', ':', '!', '?');
-        return brackets.IndexOf(part[start - 1]) is >= 0 and var open && link.EndsWith(brackets[open | 1]) ? link[..^1] : link;
+        // "blob:https://…" exists inside its page only; the page's own address is needed.
+        if (start < 0 || part[..start].EndsWith("blob:", StringComparison.OrdinalIgnoreCase)) return null;
+        if (!sentence) return part;
+        // Characters no browser leaves in an address as they are, then the sentence's own punctuation, and a bracket that was
+        // opened before the link.
+        var link = part[start..].Split([.. "、。，！？「」『』【】（）《》〈〉…<>\"“”‘’"])[0];
+        while (link.Length > 0 && (".,;:!?*'".Contains(link[^1]) || link[^1] == ')' && link.Count(c => c == ')') > link.Count(c => c == '(') ||
+            link[^1] == ']' && link.Count(c => c == ']') > link.Count(c => c == '['))) link = link[..^1];
+        return link;
     }
     public static bool IsWebUrl(string? value) => value is { Length: > 0 and <= 16384 } && !value.Any(char.IsControl) &&
         Uri.TryCreate(value, UriKind.Absolute, out var uri) && uri.Scheme is "https" or "http" && uri.Host.Length > 0 && uri.UserInfo.Length == 0;

@@ -441,7 +441,7 @@ Check("CLI uses discrete arguments and URL terminator, ignores external configs"
     Assert(start.ArgumentList[start.ArgumentList.IndexOf("--output") + 1] == "%(playlist_index|0)s-%(id.-40:)#S.%(ext)s" && !start.ArgumentList.Contains("--match-filters"));
     var again = DownloadPlan.Create(new DownloadRequest { Url = url }, Rooted("tool space"), Rooted("video space"), new string('a', 32), null, ["2-abc-1_2", "it's", "", "x y"]).ArgumentList;
     Assert(again[again.IndexOf("--match-filters") + 1] == "clipdock_key!='2-abc-1_2'" && again[again.IndexOf("--match-filters") - 1] == "pre_process:%(playlist_index|0)s-%(id.-40\\:)#S:%(clipdock_key)s", "only ids that need no quoting are passed over");
-    Assert(start.ArgumentList.Contains(DownloadPlan.FormatChoice("1080", VideoDecoders.Hevc)));
+    Assert(start.ArgumentList.Contains(DownloadPlan.FormatChoice("1080", VideoDecoders.Playable)));
     // Given to the engine as one argument, which it takes apart at spaces: none of its parts may hold a space or a quote.
     var conversion = start.ArgumentList[start.ArgumentList.IndexOf("--postprocessor-args") + 1];
     Assert(conversion.EndsWith(" -progress clipdock.progress", StringComparison.Ordinal));
@@ -467,12 +467,12 @@ Check("a chosen quality comes before every other preference and never rules a vi
 });
 Check("up to 1080p a video this computer plays comes first, within the chosen quality", () =>
 {
-    Assert(DownloadPlan.FormatChoice("1080", false).StartsWith("bv*[ext=mp4][vcodec~='^(avc|h264)'][format_note!*=?watermark][aspect_ratio>=1][height>=540][height<=1080]+ba/b[ext=mp4]", StringComparison.Ordinal));
-    Assert(DownloadPlan.FormatChoice("480", true).Contains("'^(avc|h264|hvc|h265)'") && DownloadPlan.FormatChoice("480", true).Contains("[aspect_ratio<1][width>=240][width<=480]"));
-    foreach (var quality in new[] { "2160", "best" }) Assert(DownloadPlan.FormatChoice(quality, false) == "bv*+ba/b");
-    // No Windows has a decoder for what does not exist. A server may have none at all.
-    if (OperatingSystem.IsWindows()) Assert(!VideoDecoders.WindowsHas("ZZZZ") && (VideoDecoders.WindowsHas("H264") || !VideoDecoders.Hevc));
-    Assert(VideoDecoders.Hevc || !OperatingSystem.IsMacOS());
+    Assert(DownloadPlan.FormatChoice("1080", "avc|h264").StartsWith("bv*[ext=mp4][vcodec~='^(avc|h264)'][format_note!*=?watermark][aspect_ratio>=1][height>=540][height<=1080]+ba/b[ext=mp4]", StringComparison.Ordinal));
+    Assert(DownloadPlan.FormatChoice("480", "avc|h264|hvc|h265") is var small && small.Contains("'^(avc|h264|hvc|h265)'") && small.Contains("[aspect_ratio<1][width>=360][width<=480]"));
+    foreach (var quality in new[] { "2160", "best" }) Assert(DownloadPlan.FormatChoice(quality, "avc|h264") == "bv*+ba/b");
+    // No Windows has a decoder for what does not exist.
+    if (OperatingSystem.IsWindows()) Assert(!VideoDecoders.WindowsHas("ZZZZ"));
+    Assert(VideoDecoders.Playable.StartsWith("avc|h264", StringComparison.Ordinal) && (VideoDecoders.Playable == "avc|h264|hvc|h265" || !OperatingSystem.IsMacOS()), VideoDecoders.Playable);
 });
 Check("the newest complete report of a conversion counts, whatever else is in the file", () =>
 {

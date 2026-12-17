@@ -2,11 +2,14 @@ using System.Runtime.InteropServices;
 
 namespace ClipDock.Core;
 
-// Whether the system's own players show HEVC (H.265). Every Mac does. Windows needs an extension for it that is sold in the
-// Store and comes with some PCs only; without it a video has sound and a black picture.
+// What the system's own players show, as beginnings of the names yt-dlp has for it. H.264 plays everywhere. Every Mac plays
+// HEVC (H.265), while Windows needs an extension for it that is sold in the Store and comes with some PCs only; without it a
+// video has sound and a black picture. VP9 and AV1 come with Windows 11 as extensions and can be missing as well.
 public static class VideoDecoders
 {
-    public static bool Hevc => OperatingSystem.IsMacOS() || OperatingSystem.IsWindows() && WindowsHas("HEVC");
+    public static string Playable => string.Join('|', new[] { ("avc|h264", true), ("hvc|h265", OperatingSystem.IsMacOS() || Has("HEVC")), ("vp0?9", Has("VP90")), ("av0?1", Has("AV01")) }
+        .Where(codec => codec.Item2).Select(codec => codec.Item1));
+    private static bool Has(string fourCharacters) => OperatingSystem.IsWindows() && WindowsHas(fourCharacters);
 
     internal static bool WindowsHas(string fourCharacters)
     {
