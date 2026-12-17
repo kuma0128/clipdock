@@ -1,6 +1,6 @@
 # ClipDock プライバシーポリシー
 
-更新日: 2026年11月24日
+更新日: 2026年12月17日
 
 このポリシーは、ClipDockのWindows・macOS・iPhone・Androidアプリと公式サイトに適用されます。ClipDockは、ユーザーが指定したURLから動画・音声を端末に保存します。アプリには、利用状況の送信、広告、アクセス解析、テレメトリーはありません。公式サイトの閲覧状況は、Cookieを使わないCloudflare Web Analyticsで集計します。
 

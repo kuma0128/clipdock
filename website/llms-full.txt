@@ -1,6 +1,6 @@
 # ClipDock — full text of the English website
 
-> The home, help and privacy pages of https://clipdock-d6z.pages.dev/en/ as Markdown, generated from the pages themselves. ClipDock 1.0.8 is a free Windows and Mac app that saves video as MP4 and audio as MP3 from a URL. A short summary with links is in https://clipdock-d6z.pages.dev/llms.txt. The same pages exist in Japanese (https://clipdock-d6z.pages.dev/), Simplified Chinese (https://clipdock-d6z.pages.dev/zh-cn/) and Spanish (https://clipdock-d6z.pages.dev/es/).
+> The home, help and privacy pages of https://clipdock-d6z.pages.dev/en/ as Markdown, generated from the pages themselves. ClipDock 1.0.9 is a free Windows and Mac app that saves video as MP4 and audio as MP3 from a URL. A short summary with links is in https://clipdock-d6z.pages.dev/llms.txt. The same pages exist in Japanese (https://clipdock-d6z.pages.dev/), Simplified Chinese (https://clipdock-d6z.pages.dev/zh-cn/) and Spanish (https://clipdock-d6z.pages.dev/es/).
 
 ---
 
@@ -24,25 +24,25 @@ Save audio only
 
 Files stay on your PC, in the folder you choose. App languages: 日本語 · English · 简体中文 · Español
 
-Free download · Version 1.0.8
+Free download · Version 1.0.9
 
-- [Windows (Windows 10 / 11 (x64))](https://clipdock-d6z.pages.dev/downloads/ClipDock-1.0.8-win-x64-unsigned-setup.exe)
-- [Mac (Apple silicon) (macOS 14 or later · M1 or newer)](https://clipdock-d6z.pages.dev/downloads/ClipDock-1.0.8-mac-arm64-unsigned.dmg)
-- [Mac (Intel) (macOS 14 or later · Intel processor)](https://clipdock-d6z.pages.dev/downloads/ClipDock-1.0.8-mac-x64-unsigned.dmg)
+- [Windows (Windows 10 / 11 (x64))](https://clipdock-d6z.pages.dev/downloads/ClipDock-1.0.9-win-x64-unsigned-setup.exe)
+- [Mac (Apple silicon) (macOS 14 or later · M1 or newer)](https://clipdock-d6z.pages.dev/downloads/ClipDock-1.0.9-mac-arm64-unsigned.dmg)
+- [Mac (Intel) (macOS 14 or later · Intel processor)](https://clipdock-d6z.pages.dev/downloads/ClipDock-1.0.9-mac-x64-unsigned.dmg)
 
 SHA-256 (click a value to select all of it)
 
 **Windows**
 
-`1e459ac8e8e6be29f0937afb84d06afb9b6a7e7b63b4e0eab553ba7697f7d3a2`
+`050ca959c0f5f582bd45e85ba63d46ef34df7587a59a447413c91365bd3d88c4`
 
 **Mac (Apple silicon)**
 
-`894af098aaa36969efeb966ee15338c8fd54899157799da8398625270dcd89e1`
+`f47764adcefd8d06ed79f5f8ea064d038b8a24049ed4c690885018626eefdc6d`
 
 **Mac (Intel)**
 
-`93b278286731b7c9a30dc72e60e0f6995d24d0d16764e2150e170b8f1b2169c0`
+`08fa4fb9ffc678309e6373b55accacdee15ef935c0eb1a3cd06f77aaac317909`
 
 To check a file, run `Get-FileHash file-name` in PowerShell on Windows or `shasum -a 256 file-name` in Terminal on Mac, and compare the result with the value above. Letter case does not matter.
 
@@ -142,7 +142,7 @@ Source: https://clipdock-d6z.pages.dev/en/help
 
 Setup instructions, saving options and checks to try when a download fails.
 
-[Download for Windows](https://clipdock-d6z.pages.dev/downloads/ClipDock-1.0.8-win-x64-unsigned-setup.exe) Download for Mac: [Apple silicon](https://clipdock-d6z.pages.dev/downloads/ClipDock-1.0.8-mac-arm64-unsigned.dmg) · [Intel](https://clipdock-d6z.pages.dev/downloads/ClipDock-1.0.8-mac-x64-unsigned.dmg)
+[Download for Windows](https://clipdock-d6z.pages.dev/downloads/ClipDock-1.0.9-win-x64-unsigned-setup.exe) Download for Mac: [Apple silicon](https://clipdock-d6z.pages.dev/downloads/ClipDock-1.0.9-mac-arm64-unsigned.dmg) · [Intel](https://clipdock-d6z.pages.dev/downloads/ClipDock-1.0.9-mac-x64-unsigned.dmg)
 
 ## Installation
 
@@ -154,7 +154,7 @@ Setup instructions, saving options and checks to try when a download fails.
 
 Windows 10 or 11, 64-bit x64, is required. You do not need to install .NET or Python separately. For the ZIP package, extract all files and open `INSTALL.cmd`.
 
-The app checks for engine updates when it starts and once a day while it keeps running. An unchanged, intact version is reused. Older installations or damaged files may require a one-time download of the same version. If a download fails, “Prepare engine” appears at the top of the window; click it to try again.
+The app checks for engine updates when it starts and once a day while it keeps running. An unchanged, intact version is reused. On Windows, FFmpeg (about 200 MB) is updated only once every 30 days. A download that is cut off continues where it stopped. Older installations or damaged files may require a one-time download of the same version. If a download fails, “Prepare engine” appears at the top of the window; click it to try again.
 
 The login window requires [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). If it is missing, use the Microsoft link in that window to install it.
 
@@ -215,15 +215,19 @@ On first launch, ClipDock opens in your computer's display language if it is Jap
 
 The default is `ClipDock` inside Downloads on Windows and Mac. Folder changes apply to jobs added afterward. Format, quality and destination choices are retained. “Open folder” above the list opens the destination folder.
 
+You can paste several URLs at once, separated by spaces or line breaks. From shared text such as “Title https://…”, only the URL is used. When a post holds several videos, they are saved together as one item (the first 20).
+
+If the connection drops, ClipDock tries to reconnect for about a minute. A finished file is checked to be playable before it is placed in your destination, and an existing file of the same name is never overwritten.
+
 ClipDock saves two items at a time. Conversion counts as one of the two. Further items show “Queued” and start by themselves when a slot frees. Finished files stay in “Saved files”, newest first.
 
 An item that failed (shown in red), was cancelled or was interrupted shows the reason with “Retry”, “Source page” and ×. “Retry” tries the same URL and format again. × (“Remove from list”) removes the item and its unfinished work files. Saved video and audio files and login data are not touched.
 
 ## Quality and file formats
 
-MP4 saves video; MP3 saves audio only. The quality field is disabled for MP3.
+MP4 saves video; MP3 saves audio only. The quality field is disabled for MP3. The title, artist and date the site provides are written into the MP3.
 
-480p, 720p, 1080p and 4K are maximum resolutions. A 1080p source is not enlarged to 4K. “Best” cannot improve on the source stream.
+480p, 720p, 1080p and 4K are maximum resolutions, counted along the shorter side: 1080p for an upright video is 1080 × 1920. If a site has nothing at or below the limit, the nearest quality is saved. A 1080p source is not enlarged to 4K. “Best” cannot improve on the source stream.
 
 Separate audio and video streams share one progress indicator. Downloading and conversion advance to 95%; the job reaches 100% after the finished file is verified. The completed MP4 or MP3 is placed in your destination folder. MP4 may retain the source codec; if a device cannot play it, trying 1080p or lower may help.
 
@@ -245,9 +249,11 @@ This is a Windows feature. It is not available on Mac.
 
 “Show tab above browser” in “Settings” is on by default. If you updated from an earlier version, it is also turned on once. If you turn it off in “Settings”, it stays off. While it is on, it can try to import a URL from Chrome or Edge.
 
-1. Bring Chrome or Edge to the front and move the pointer to the top center of its window.
-2. Click “Send to ClipDock”.
+1. Bring Chrome or Edge to the front. “↓ ClipDock” appears at the top center of its window.
+2. Click “↓ ClipDock”. It widens to “Send to ClipDock” when you point at it.
 3. Check the address placed in the app, then click “Save”. Importing alone does not start a download.
+
+The tab is hidden in full screen, while a window is being moved, and on narrow pop-up windows.
 
 If the address is being edited or cannot be read, paste it manually. An omitted `https://` may be added, so always review the URL. This feature does not read cookies, login information, page content or browsing history.
 
@@ -291,7 +297,7 @@ Source: https://clipdock-d6z.pages.dev/en/privacy
 
 # Privacy policy
 
-Updated: November 23, 2026
+Updated: December 17, 2026
 
 This policy covers the ClipDock Windows and Mac apps and its official website. ClipDock saves video and audio to your PC from URLs you provide. The app has no usage reporting, advertising, analytics or telemetry. The website counts visits with Cloudflare Web Analytics, which uses no cookies.
 
@@ -322,7 +328,7 @@ The dedicated profile's cookies are also checked to display login status. When t
 
 ## Optional browser tab
 
-The browser tab (“Show tab above browser”) is on by default. If you updated from an earlier version, it is also turned on once. If you turn it off in “Settings”, it stays off. While it is on, the app checks the type and position of the foreground Chrome or Edge window and the pointer position. Pointer movement history is not stored. Turning it off in “Settings” stops these checks.
+The browser tab (“Show tab above browser”) is on by default. If you updated from an earlier version, it is also turned on once. If you turn it off in “Settings”, it stays off. While it is on, the app checks the type and position of the Chrome or Edge window in front (or right behind ClipDock, when ClipDock is in front) and the pointer position, to decide where to show the tab. Pointer movement history is not stored. Turning it off in “Settings” stops these checks.
 
 The address bar is read only when you click the tab. Windows UI Automation reads a URL candidate and places it in the app. No download starts until you check the URL and click Save.
 
@@ -334,12 +340,16 @@ Your display language is also stored in the settings file.
 
 | Location | Contents and retention |
 | --- | --- |
-| `%LOCALAPPDATA%\ClipDock\settings.json` | Destination, format, quality, browser tab and login-use settings, retained until changed or deleted |
+| `%LOCALAPPDATA%\ClipDock\settings.json` | Display language, destination, format, quality, browser tab, login-use and startup settings, whether the notification-area notice was shown, and the size and position of the window, retained until changed or deleted |
 | `%LOCALAPPDATA%\ClipDock\history.dat` | Up to 300 records: requests excluding cookie values (URL, page URL, referrer, title, User-Agent, format, quality and whether login is used), creation time, state, destination, result and error description. Encrypted with Windows DPAPI |
 | Your selected destination | Completed video and audio files, kept until you delete them |
 | `%LOCALAPPDATA%\ClipDock\browser-profile` | Cookies, site storage and browsing data for the dedicated login window. Managed by Windows and WebView2, retained subject to expiry, site logout or “Delete login data” |
 | `%LOCALAPPDATA%\ClipDock\sessions` | Temporary cookie files used during processing. They are not encrypted. Folder access is restricted to the current Windows user |
+| `%LOCALAPPDATA%\ClipDock\engine-temp` | Temporary files the download engine unpacks while it works. Deleted after completion, failure or cancellation; anything left by an unexpected exit is deleted at the next startup |
+| `%LOCALAPPDATA%\ClipDock\updates` | Installers downloaded for automatic updates. Only files whose SHA-256 was verified are kept, and they are deleted after the update. A record of the update is kept next to this folder |
 | `.clipdock-work/<job-id>/` inside your destination | Download and conversion work files. Deleted on success; kept after cancellation, failure or app exit for retry, and deleted when you remove the item from the list with × |
+
+If the settings or history file cannot be read, one copy of each is kept beside it as `settings.json.unreadable` or `history.dat.unreadable` before a new file replaces it (also on Mac). You can delete them if you do not need them for recovery.
 
 Temporary cookie files are deleted after completion, failure or cancellation. If deletion fails or the app exits unexpectedly, deletion is attempted again at the next startup.
 
@@ -349,7 +359,7 @@ Failed, cancelled and interrupted items can be removed from the list one at a ti
 
 The Mac version handles the same information for the same purposes and connects to the same services as the Windows version. Storage locations and protection differ as follows.
 
-- Settings, history and the download engine are stored in `~/Library/Application Support/ClipDock`. History is not encrypted; access to the folder and files is limited to the current user.
+- Settings, history and the download engine are stored in `~/Library/Application Support/ClipDock`. History is not encrypted; access to the folder and files is limited to the current user. The location of the running app is also noted in `instance.txt`, so that opening a ClipDock from another folder brings the running one to the front.
 - The Login window uses the WebKit engine built into macOS. Cookies and browsing data are kept in WebKit data that belongs to the app (such as `~/Library/WebKit/app.clipdock.ClipDock`) and are not shared with Safari or other browsers.
 - “Delete login data” removes the cookies of every site in ClipDock.
 - There is no optional browser tab. The Mac version does not read other apps' windows or address bars.
