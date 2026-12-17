@@ -10,8 +10,9 @@ public static class DownloadPlan
     // A chosen quality goes first: the best picture up to it or, when the site only has larger ones, the nearest. yt-dlp
     // measures "res" along the shorter side, so 1080p is 1920 x 1080 or, held upright, 1080 x 1920; the height alone would
     // leave an upright video 608 pixels wide.
-    public static string FormatSort(string quality) => quality == "best" ? "lang,quality,res," + Preferences : $"lang,res:{quality},quality," + Preferences;
-    private const string Preferences = "fps,hdr:12,vcodec:h264,acodec:aac";
+    // HDR comes only in codecs some players lack, and looks pale on an ordinary screen: it is for the best quality alone.
+    public static string FormatSort(string quality) => quality == "best" ? "lang,quality,res,fps,hdr:12,vcodec:h264,acodec:aac"
+        : $"lang,res:{quality},quality,vcodec:h264,fps,hdr:12,acodec:aac";
     // Title, artist and date for music players. Not the page's address, which can carry a signature, nor its description.
     private static readonly string[] Tags = ["--embed-metadata", .. new[] { "comment", "purl", "description", "synopsis" }.SelectMany(tag => new[] { "--parse-metadata", $":(?P<meta_{tag}>)" })];
     // What becomes of a file that is no MP4. The picture and every sound track, nothing else: cover art, subtitles and fonts

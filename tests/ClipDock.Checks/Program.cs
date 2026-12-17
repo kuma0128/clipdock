@@ -453,6 +453,7 @@ Check("a chosen quality comes before every other preference and never rules a vi
         var fields = args[args.IndexOf("--format-sort") + 1].Split(',').ToList();
         // A filter would fail where only larger pictures exist, and one on the height would take upright videos for wide ones.
         Assert(args[args.IndexOf("--format") + 1] == "bv*+ba/b" && !args.Any(a => a.Contains("height")));
+        Assert(quality == "best" == fields.IndexOf("hdr:12") < fields.IndexOf("vcodec:h264"), "HDR before a codec that plays everywhere only for the best quality");
         Assert(fields[0] == "lang" && (quality == "best" ? fields[1] == "quality" && fields[2] == "res" : fields[1] == "res:" + quality && fields[2] == "quality"));
     }
 });
