@@ -37,12 +37,13 @@ public static partial class DownloadFailure
             ["HTTP Error 404", "HTTP Error 410", ": Not found", "video is unavailable", "Video unavailable", "has been removed", "no longer available", "been terminated", "does not exist",
                 "recording is not available", "Video not available", "tweet is unavailable", "content isn't available"]),
         ("このページからの保存には対応していません。動画そのもののページのURLか確認してください。", ["Unsupported URL", "No media found", "does not contain a video"]),
+        ("選んだ形式で保存できる動画・音声がありません。別の形式や画質を選ぶか、動画そのもののページのURLか確認してください。", ["Requested format is not available"]),
         ("安全な接続を確認できませんでした。パソコンの日付と時刻が正しいか確認してから、再試行してください。", ["CERTIFICATE_VERIFY_FAILED"]),
         ("受け取ったファイルをMP4・MP3に変換できませんでした。保存先の空き容量を確認するか、別の画質や形式で試してください。", ["conversion failed"]),
         (ConnectionHint,
             ["getaddrinfo failed", "Failed to resolve", "timed out", "Connection refused", "Connection reset", "Connection aborted", "Network is unreachable", "RemoteDisconnected", "TransportError", "HTTP Error 5"]),
         ("動画の情報を読み取れませんでした。サイトの変更が原因のことがあります。ClipDockを開き直すと、保存エンジンの更新を確認します。",
-            ["No video formats found", "Requested format is not available", "Unable to extract", "Failed to extract", "please report this issue"])
+            ["No video formats found", "Unable to extract", "Failed to extract", "please report this issue"])
     ];
 
     // Advice for the engine's command line, and the second copy of a network error.

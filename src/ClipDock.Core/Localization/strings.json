@@ -1004,6 +1004,11 @@
     "无法将收到的文件转换为 MP4 或 MP3。请检查保存位置的可用空间，或尝试其他画质或格式。",
     "No se pudo convertir el archivo recibido a MP4 o MP3. Comprueba el espacio libre en el destino o prueba con otra calidad u otro formato."
   ],
+  "選んだ形式で保存できる動画・音声がありません。別の形式や画質を選ぶか、動画そのもののページのURLか確認してください。": [
+    "There is no video or audio to save in the chosen format. Choose another format or quality, or check that the URL is the video's own page.",
+    "没有可按所选格式保存的视频或音频。请选择其他格式或画质，或确认网址是视频本身的页面。",
+    "No hay vídeo ni audio que se pueda guardar en el formato elegido. Elige otro formato o calidad, o comprueba que la URL sea la página del propio vídeo."
+  ],
   "ライブ配信を録画しています。配信が終わるまで続きます。": [
     "Recording a live stream. It goes on until the stream ends.",
     "正在录制直播，直到直播结束。",

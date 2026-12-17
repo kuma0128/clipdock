@@ -21,10 +21,11 @@ public static class MediaCheck
             ["-v", "error", "-protocol_whitelist", "file", "-show_entries", "stream=codec_type:format=duration,format_name", "-of", "json", file]) is not { } probe) return true;
         if (probe.Exit != 0) return false;
         double seconds;
+        string?[] kinds;
         try
         {
             using var json = JsonDocument.Parse(probe.Output);
-            var kinds = json.RootElement.TryGetProperty("streams", out var streams) ? streams.EnumerateArray().Select(s => s.TryGetProperty("codec_type", out var kind) ? kind.GetString() : null).ToArray() : [];
+            kinds = json.RootElement.TryGetProperty("streams", out var streams) ? streams.EnumerateArray().Select(s => s.TryGetProperty("codec_type", out var kind) ? kind.GetString() : null).ToArray() : [];
             if (!kinds.Contains("audio") && (audio || !kinds.Contains("video"))) return false;
             var hasFormat = json.RootElement.TryGetProperty("format", out var format);
             // A picture counts as a video of one frame.
@@ -33,6 +34,8 @@ public static class MediaCheck
                 double.TryParse(length.GetString(), System.Globalization.CultureInfo.InvariantCulture, out var value) ? value : 0;
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException) { return false; }
+        // The same after it was converted.
+        if (!kinds.Contains("audio") && seconds is > 0 and < 0.1) return false;
         // A file without a length (some live recordings) can still be played.
         if (sizeKnown) return true;
         if (IsCutMp4(file) || toldSeconds > 0 && seconds > 0 && seconds < toldSeconds * 0.9 - 2) return false;

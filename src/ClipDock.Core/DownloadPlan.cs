@@ -13,13 +13,15 @@ public static class DownloadPlan
     // HDR comes only in codecs some players lack, and looks pale on an ordinary screen: it is for the best quality alone.
     public static string FormatSort(string quality) => quality == "best" ? "lang,quality,res,fps,hdr:12,vcodec:h264,acodec:aac"
         : $"lang,res:{quality},quality,vcodec:h264,fps,hdr:12,acodec:aac";
+    // Some sites list the preview pictures of their player among the videos, small enough to be the nearest to 480p.
+    private const string NoPicture = "[ext!~='^(jpe?g|png|webp|avif|bmp|svg|mhtml)$']";
     // Up to 1080p a video this computer plays counts more than the largest one: many sites have their largest in HEVC, VP9 or
     // AV1 alone, of which some players show no picture. What plays (see VideoDecoders) comes first unless it is much smaller
     // than the chosen quality. Only what is known to be that: the chosen quality stays the limit, and a preview or a copy with
     // a watermark (TikTok's "download"), which tell no size, do not pass for the video. Otherwise everything is open, as ever.
     public static string FormatChoice(string quality, string playable)
     {
-        const string any = "bv*+ba/b";
+        const string any = $"bv*{NoPicture}+ba/b{NoPicture}";
         var (limit, least) = quality switch { "1080" => (1080, 540), "720" => (720, 480), "480" => (480, 360), _ => (0, 0) };
         if (limit == 0) return any;
         var plays = $"[ext=mp4][vcodec~='^({playable})'][format_note!*=?watermark]";
@@ -81,7 +83,7 @@ public static class DownloadPlan
         const string report = "-progress " + ConversionFile;
         if (!far) { start.ArgumentList.Add("--downloader-args"); start.ArgumentList.Add("ffmpeg_o:" + report); }
         string[] formatArgs = request.Format == "mp3"
-            ? ["--format", "ba/b", "--extract-audio", "--audio-format", "mp3", "--audio-quality", "0", .. Tags, .. far ? Array.Empty<string>() : ["--postprocessor-args", "ExtractAudio+ffmpeg_o:" + report]]
+            ? ["--format", "ba/b" + NoPicture, "--extract-audio", "--audio-format", "mp3", "--audio-quality", "0", .. Tags, .. far ? Array.Empty<string>() : ["--postprocessor-args", "ExtractAudio+ffmpeg_o:" + report]]
             : ["--format", FormatChoice(request.Quality, VideoDecoders.Playable), "--format-sort", FormatSort(request.Quality),
                 "--merge-output-format", "mp4", "--recode-video", "mp4", "--postprocessor-args", "VideoConvertor+ffmpeg_o:" + Conversion + (far ? "" : " " + report)];
         foreach (var arg in formatArgs) start.ArgumentList.Add(arg);

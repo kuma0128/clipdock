@@ -80,7 +80,7 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, { "Content-Type": "video/mp4", "Content-Length": data.length, "Accept-Ranges": "bytes" });
     res.write(data.subarray(0, data.length >> 1), () => setTimeout(() => req.socket.destroy(), 50)); return;
   }
-  const mime = name.endsWith(".mpd") ? "application/dash+xml" : name.endsWith(".m3u8") ? "application/vnd.apple.mpegurl" : name.endsWith(".ts") ? "video/mp2t" : name.endsWith(".webm") ? "video/webm" : name.endsWith(".html") ? "text/html; charset=utf-8" : "video/mp4";
+  const mime = name.endsWith(".mpd") ? "application/dash+xml" : name.endsWith(".m3u8") ? "application/vnd.apple.mpegurl" : name.endsWith(".ts") ? "video/mp2t" : name.endsWith(".webm") ? "video/webm" : name.endsWith(".jpg") ? "image/jpeg" : name.endsWith(".html") ? "text/html; charset=utf-8" : "video/mp4";
   const range = req.headers.range?.match(/^bytes=(\d+)-(\d*)$/);
   let offset = range ? Number(range[1]) : 0;
   const end = range?.[2] ? Math.min(Number(range[2]), data.length - 1) : data.length - 1;

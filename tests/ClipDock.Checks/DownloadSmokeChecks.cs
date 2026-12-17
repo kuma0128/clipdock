@@ -66,6 +66,9 @@ internal static class DownloadSmokeChecks
                 var streams = item.State == "completed" ? await ProbeAsync(item.FilePath, "stream=codec_name,width,height,pix_fmt", "csv=p=0", all: true) : item.Detail;
                 if (string.Join(' ', streams.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)) != expected) throw new Exception($"{path} as MP4: {streams}, not {expected}.");
             }
+            var picture = Job("/picture/cover.jpg", quality: "480");
+            await Enqueue(picture).Completion.WaitAsync(TimeSpan.FromSeconds(60));
+            if (picture.State != "failed") throw new Exception("A picture was saved as a video: " + picture.Detail);
             Console.WriteLine("PASS an odd size, unusual colours, subtitles and cover art do not keep a file from becoming an MP4 that plays everywhere");
 
             var several = Job("/several/several.html"); var partly = Job("/partly/partly.html");

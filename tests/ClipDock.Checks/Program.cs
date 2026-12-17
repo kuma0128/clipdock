@@ -293,6 +293,7 @@ Check("a failed save says what to do in the display language, above the engine's
         ("保存先のフォルダーに書き込めません。", "ERROR: unable to open for writing: [Errno 13] Permission denied: 'E:\\videos\\a.mp4.part'", "ERROR: unable to open for writing: [Errno 13] Permission denied: 'E:\\videos\\a.mp4.part'"),
         ("動画が見つかりません。", "ERROR: [twitter] 1: Requested tweet is unavailable", "ERROR: [twitter] 1: Requested tweet is unavailable"),
         ("ログインが必要な動画です。", "ERROR: [twitch:vod] 1: This video is only available for subscribers", "ERROR: [twitch:vod] 1: This video is only available for subscribers"),
+        ("選んだ形式で保存できる動画・音声がありません。", "ERROR: [generic] a: Requested format is not available. Use --list-formats for a list of available formats", "ERROR: [generic] a: Requested format is not available."),
         ("いまは配信されていません。", "ERROR: [twitch:stream] a: The channel is not currently live", "ERROR: [twitch:stream] a: The channel is not currently live"),
         ("安全な接続を確認できませんでした。", "ERROR: [generic] a: Unable to download webpage: [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: certificate has expired", "ERROR: [generic] a: Unable to download webpage: [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: certificate has expired"),
         ("受け取ったファイルをMP4・MP3に変換できませんでした。", "ERROR: Postprocessing: Conversion failed!", "ERROR: Postprocessing: Conversion failed!"),
@@ -459,7 +460,8 @@ Check("a chosen quality comes before every other preference and never rules a vi
         var fields = args[args.IndexOf("--format-sort") + 1].Split(',').ToList();
         // A filter alone would fail where only larger pictures exist, and one on the height would take upright videos for wide ones.
         var choice = args[args.IndexOf("--format") + 1];
-        Assert(choice.EndsWith("/bv*+ba/b", StringComparison.Ordinal) || choice == "bv*+ba/b", choice);
+        const string any = "bv*[ext!~='^(jpe?g|png|webp|avif|bmp|svg|mhtml)$']+ba/b[ext!~='^(jpe?g|png|webp|avif|bmp|svg|mhtml)$']";
+        Assert(choice.EndsWith("/" + any, StringComparison.Ordinal) || choice == any, choice);
         Assert(choice.Contains("avc") == quality is "480" or "720" or "1080" && choice.Contains("[aspect_ratio<1][width>=") == choice.Contains("[aspect_ratio>=1][height>="), choice);
         Assert(quality == "best" == fields.IndexOf("hdr:12") < fields.IndexOf("vcodec:h264"), "HDR before a codec that plays everywhere only for the best quality");
         Assert(fields[0] == "lang" && (quality == "best" ? fields[1] == "quality" && fields[2] == "res" : fields[1] == "res:" + quality && fields[2] == "quality"));
@@ -469,7 +471,7 @@ Check("up to 1080p a video this computer plays comes first, within the chosen qu
 {
     Assert(DownloadPlan.FormatChoice("1080", "avc|h264").StartsWith("bv*[ext=mp4][vcodec~='^(avc|h264)'][format_note!*=?watermark][aspect_ratio>=1][height>=540][height<=1080]+ba/b[ext=mp4]", StringComparison.Ordinal));
     Assert(DownloadPlan.FormatChoice("480", "avc|h264|hvc|h265") is var small && small.Contains("'^(avc|h264|hvc|h265)'") && small.Contains("[aspect_ratio<1][width>=360][width<=480]"));
-    foreach (var quality in new[] { "2160", "best" }) Assert(DownloadPlan.FormatChoice(quality, "avc|h264") == "bv*+ba/b");
+    foreach (var quality in new[] { "2160", "best" }) Assert(!DownloadPlan.FormatChoice(quality, "avc|h264").Contains("avc"));
     // No Windows has a decoder for what does not exist.
     if (OperatingSystem.IsWindows()) Assert(!VideoDecoders.WindowsHas("ZZZZ"));
     Assert(VideoDecoders.Playable.StartsWith("avc|h264", StringComparison.Ordinal) && (VideoDecoders.Playable == "avc|h264|hvc|h265" || !OperatingSystem.IsMacOS()), VideoDecoders.Playable);
@@ -493,7 +495,7 @@ Check("format sort ranks resolution above the H.264/AAC preference", () =>
 Check("MP3 extracts best available audio without a video height cap or video recoding", () =>
 {
     var args = DownloadPlan.Create(new DownloadRequest { Url = "https://a.test", Quality = "480", Format = "mp3" }, Rooted("tools"), videos, new string('c', 32)).ArgumentList;
-    Assert(args[args.IndexOf("--format") + 1] == "ba/b");
+    Assert(args[args.IndexOf("--format") + 1].StartsWith("ba/b[ext!~=", StringComparison.Ordinal));
     Assert(args.Contains("--extract-audio") && args[args.IndexOf("--audio-format") + 1] == "mp3");
     Assert(args.Contains("--embed-metadata") && new[] { "comment", "purl", "description", "synopsis" }.All(tag => args.Contains($":(?P<meta_{tag}>)")), "the page's address stays out of the file");
     Assert(!args.Contains("--recode-video") && !args.Contains("--merge-output-format") && !args.Any(a => a.Contains("height")));
