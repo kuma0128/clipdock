@@ -23,10 +23,10 @@ internal static class DownloadSmokeChecks
             return item;
         }
         DownloadOperation Enqueue(DownloadItem item) => queue.Enqueue(ct => DownloadEngine.RunAsync(item, tools, Dispatch, ct));
-        async Task<string> ProbeAsync(string file, string entries, string format, params string[] more)
+        async Task<string> ProbeAsync(string file, string entries, string format, string[]? more = null, bool all = false)
         {
             var start = new ProcessStartInfo(Path.Combine(tools, "ffprobe.exe")) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true };
-            foreach (var arg in more.Concat(["-v", "error", "-select_streams", "v:0", "-show_entries", entries, "-of", format, file])) start.ArgumentList.Add(arg);
+            foreach (var arg in (string[])[.. more ?? [], "-v", "error", .. all ? Array.Empty<string>() : ["-select_streams", "v:0"], "-show_entries", entries, "-of", format, file]) start.ArgumentList.Add(arg);
             using var probe = Process.Start(start)!;
             var text = await probe.StandardOutput.ReadToEndAsync();
             await probe.WaitForExitAsync();
@@ -57,6 +57,16 @@ internal static class DownloadSmokeChecks
             if (Directory.EnumerateFiles(output).Any(p => Path.GetExtension(p) is not (".mp4" or ".mp3")) || Directory.Exists(DownloadPlan.WorkDirectory(output, initial[^1].Id)))
                 throw new Exception("Temporary component files were left alongside completed downloads.");
             Console.WriteLine("PASS separate video/audio have one increasing progress bar and only final files are placed in the save folder");
+
+            foreach (var (path, expected) in new[] { ("/odd/odd.webm", "h264,320,180,yuv420p aac"), ("/words/words.mkv", "h264,320,180,yuv420p aac"), ("/cover/cover.m4a", "aac") })
+            {
+                var item = Job(path);
+                jobs.Remove(item); // One has no picture, which the last check expects.
+                await Enqueue(item).Completion.WaitAsync(TimeSpan.FromSeconds(60));
+                var streams = item.State == "completed" ? await ProbeAsync(item.FilePath, "stream=codec_name,width,height,pix_fmt", "csv=p=0", all: true) : item.Detail;
+                if (string.Join(' ', streams.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)) != expected) throw new Exception($"{path} as MP4: {streams}, not {expected}.");
+            }
+            Console.WriteLine("PASS an odd size, unusual colours, subtitles and cover art do not keep a file from becoming an MP4 that plays everywhere");
 
             var several = Job("/several/several.html"); var partly = Job("/partly/partly.html");
             await Task.WhenAll(Enqueue(several).Completion, Enqueue(partly).Completion).WaitAsync(TimeSpan.FromSeconds(60));
@@ -111,7 +121,7 @@ internal static class DownloadSmokeChecks
                 using (var http = new HttpClient()) await http.GetAsync($"{server}/release/pieces-{missing}");
                 pieces.State = "queued";
                 await Enqueue(pieces).Completion.WaitAsync(TimeSpan.FromSeconds(60));
-                return pieces.State == "completed" ? (await ProbeAsync(pieces.FilePath, "stream=nb_read_packets", "csv=p=0", "-count_packets")).Trim() : pieces.Detail;
+                return pieces.State == "completed" ? (await ProbeAsync(pieces.FilePath, "stream=nb_read_packets", "csv=p=0", ["-count_packets"])).Trim() : pieces.Detail;
             }
             var counts = await Task.WhenAll(FramesAsync(9), FramesAsync(17));
             if (counts.Any(frames => frames != "400")) throw new Exception($"Frames after resuming, of 400: {string.Join(" and ", counts)}");

@@ -437,6 +437,9 @@ Check("CLI uses discrete arguments and URL terminator, ignores external configs"
     var again = DownloadPlan.Create(new DownloadRequest { Url = url }, Rooted("tool space"), Rooted("video space"), new string('a', 32), null, ["2-abc-1_2", "it's", "", "x y"]).ArgumentList;
     Assert(again[again.IndexOf("--match-filters") + 1] == "clipdock_key!='2-abc-1_2'" && again[again.IndexOf("--match-filters") - 1] == "pre_process:%(playlist_index|0)s-%(id.-40\\:)#S:%(clipdock_key)s", "only ids that need no quoting are passed over");
     Assert(start.ArgumentList.Contains("bv*+ba/b"));
+    // Given to the engine as one argument, which it takes apart at spaces: none of its parts may hold a space or a quote.
+    var conversion = start.ArgumentList[start.ArgumentList.IndexOf("--postprocessor-args") + 1];
+    Assert(conversion.StartsWith("VideoConvertor+ffmpeg_o:-map -0 -map 0:V:0? -map 0:a? -vf crop=", StringComparison.Ordinal) && conversion.Contains(" -pix_fmt yuv420p ") && !conversion.Contains('"') && !conversion.Contains('\''));
     Assert(start.ArgumentList.Contains("--recode-video") && start.ArgumentList.Contains("--abort-on-unavailable-fragments"));
     Assert(start.ArgumentList[start.ArgumentList.IndexOf("--concurrent-fragments") + 1] == "4");
     Assert(!start.ArgumentList.Contains("--cookies") && !start.ArgumentList.Contains("--cookies-from-browser"));

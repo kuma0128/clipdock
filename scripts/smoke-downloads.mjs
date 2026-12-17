@@ -26,6 +26,12 @@ const variants = [[270, 480], [480, 854], [720, 1280]].map(([width, height], ind
 });
 fs.writeFileSync(path.join(fixture, "upright.m3u8"), "#EXTM3U\n" + variants.join(""));
 fs.writeFileSync(path.join(fixture, "large.m3u8"), "#EXTM3U\n" + variants[2]);
+// Files that are no MP4, each with something that has no place in one: an odd size, colours players do not show, subtitles, a cover.
+ffmpeg(["-f", "lavfi", "-i", "testsrc=size=321x181:rate=15", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000", "-t", "2", "-c:v", "libvpx-vp9", "-profile:v", "1", "-pix_fmt", "yuv444p", "-c:a", "libopus", path.join(fixture, "odd.webm")]);
+fs.writeFileSync(path.join(fixture, "words.srt"), "1\n00:00:00,500 --> 00:00:01,500\nhello\n");
+ffmpeg(["-i", path.join(fixture, "sample.mp4"), "-i", path.join(fixture, "words.srt"), "-map", "0", "-map", "1", "-c", "copy", "-c:s", "srt", path.join(fixture, "words.mkv")]);
+ffmpeg(["-f", "lavfi", "-i", "testsrc=size=301x301", "-frames:v", "1", path.join(fixture, "cover.jpg")]);
+ffmpeg(["-i", path.join(fixture, "sample.mp4"), "-i", path.join(fixture, "cover.jpg"), "-map", "0:a", "-map", "1", "-c", "copy", "-disposition:v", "attached_pic", path.join(fixture, "cover.m4a")]);
 // Long enough to be stopped while it is converted.
 ffmpeg(["-f", "lavfi", "-i", "sine=frequency=330:sample_rate=48000", "-t", "1800", "-c:a", "aac", "-b:a", "64k", path.join(fixture, "long.m4a")]);
 // Forty pieces of half a second, each with its number of frames known, to see that none is missing after a retry.

@@ -14,6 +14,11 @@ public static class DownloadPlan
     private const string Preferences = "fps,hdr:12,vcodec:h264,acodec:aac";
     // Title, artist and date for music players. Not the page's address, which can carry a signature, nor its description.
     private static readonly string[] Tags = ["--embed-metadata", .. new[] { "comment", "purl", "description", "synopsis" }.SelectMany(tag => new[] { "--parse-metadata", $":(?P<meta_{tag}>)" })];
+    // What becomes of a file that is no MP4. The picture and every sound track, nothing else: cover art, subtitles and fonts
+    // have no place in an MP4 and would end the conversion. H.264 as every player and phone shows it: an even width and
+    // height (a last odd row or column is cut off) and 8 bits of colour, whatever the original has.
+    private const string Conversion = "-map -0 -map 0:V:0? -map 0:a? -vf crop=trunc(iw/2)*2:trunc(ih/2)*2 -c:v libx264 -preset fast -crf 20 -pix_fmt yuv420p " +
+        "-c:a aac -b:a 192k -movflags +faststart";
     // A post can hold several videos, up to 20 on Instagram, and they are saved together. A channel or a list of hundreds is
     // not what a video page's URL asks for; it ends here instead of filling the disk.
     public const int MaxEntries = 20;
@@ -57,8 +62,7 @@ public static class DownloadPlan
         string[] formatArgs = request.Format == "mp3"
             ? ["--format", "ba/b", "--extract-audio", "--audio-format", "mp3", "--audio-quality", "0", .. Tags]
             : ["--format", "bv*+ba/b", "--format-sort", FormatSort(request.Quality),
-                "--merge-output-format", "mp4", "--recode-video", "mp4",
-                "--postprocessor-args", "VideoConvertor+ffmpeg_o:-c:v libx264 -preset fast -crf 20 -c:a aac -b:a 192k -movflags +faststart"];
+                "--merge-output-format", "mp4", "--recode-video", "mp4", "--postprocessor-args", "VideoConvertor+ffmpeg_o:" + Conversion];
         foreach (var arg in formatArgs) start.ArgumentList.Add(arg);
         start.ArgumentList.Add("--no-plugin-dirs");
         // Videos of the page that were saved by an earlier attempt, by place and id. One with other characters is fetched again and
