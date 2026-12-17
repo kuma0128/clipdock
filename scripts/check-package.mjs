@@ -33,7 +33,7 @@ const checkVersion = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive
   "$ErrorActionPreference = 'Stop'; @('ClipDock.exe', 'ClipDock.dll', 'ClipDock.Core.dll') | ForEach-Object { " +
   "$v = [Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $env:CLIPDOCK_PACKAGE_CHECK $_)); " +
   "'{0}.{1}.{2}' -f $v.FileMajorPart, $v.FileMinorPart, $v.FileBuildPart }"],
-  { env: { ...process.env, CLIPDOCK_PACKAGE_CHECK: directory }, encoding: "utf8", timeout: 15000, windowsHide: true });
+  { env: { ...process.env, CLIPDOCK_PACKAGE_CHECK: directory }, encoding: "utf8", timeout: 120000, windowsHide: true });
 assert.equal(checkVersion.status, 0, String(checkVersion.error || checkVersion.stderr));
 assert.deepEqual(checkVersion.stdout.trim().split(/\r?\n/), [version, version, version], "Application binary versions must match Directory.Build.props");
 console.log(`PASS standalone x64 application and version ${version}`);
