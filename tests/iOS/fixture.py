@@ -31,6 +31,12 @@ part1.ts
 # The same video encrypted, as some sites send it.
 locked = hls.replace(b"part", b"locked").replace(
     b"#EXTINF", b'#EXT-X-KEY:METHOD=AES-128,URI="locked.key",IV=0x00000000000000000000000000000000\n#EXTINF', 1)
+# Picture and sound apart, the sound as plain AAC with a tag before each piece.
+packed = b"""#EXTM3U
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="sound",NAME="sound",DEFAULT=YES,URI="packed-sound.m3u8"
+#EXT-X-STREAM-INF:BANDWIDTH=100000,RESOLUTION=160x90,CODECS="avc1.64000A,mp4a.40.2",AUDIO="sound"
+segments.m3u8
+"""
 dash = b"""<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT0.6S">
 <Period><AdaptationSet mimeType="video/mp4"><Representation id="v" codecs="avc1.64000A" bandwidth="45000">
 <SegmentList timescale="10" duration="6"><Initialization sourceURL="init.m4s"/>
@@ -46,6 +52,10 @@ responses = {
     "/locked.key": ("application/octet-stream", b"ClipDock test 16"),
     "/locked0.ts": ("video/mp2t", Path(__file__).with_name("locked0.ts").read_bytes()),
     "/locked1.ts": ("video/mp2t", Path(__file__).with_name("locked1.ts").read_bytes()),
+    "/packed.m3u8": ("application/vnd.apple.mpegurl", packed),
+    "/packed-sound.m3u8": ("application/vnd.apple.mpegurl", hls.replace(b"part", b"packed").replace(b".ts", b".aac")),
+    "/packed0.aac": ("audio/aac", Path(__file__).with_name("packed0.aac").read_bytes()),
+    "/packed1.aac": ("audio/aac", Path(__file__).with_name("packed1.aac").read_bytes()),
     "/fragments.mpd": ("application/dash+xml", dash),
     "/init.m4s": ("video/mp4", fragmented[:first_fragment]),
     "/part.m4s": ("video/mp4", fragmented[first_fragment:]),

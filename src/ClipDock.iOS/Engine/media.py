@@ -41,6 +41,23 @@ def whole(protocols, separate_first, kind=""):
             f"bv{picture}+ba[ext=mp4]{supported}"]
 
 
+def without_tags(path):
+    """Sound in pieces of plain AAC has a tag (ID3) before each piece, which Android takes for the end of all sound."""
+    data, kept, at = path.read_bytes(), bytearray(), 0
+    if not data.startswith(b"ID3"):
+        return
+    while at + 10 <= len(data):
+        if data.startswith(b"ID3", at):
+            at += 10 + (data[at + 6] << 21 | data[at + 7] << 14 | data[at + 8] << 7 | data[at + 9])
+            continue
+        size = (data[at + 3] & 3) << 11 | data[at + 4] << 3 | data[at + 5] >> 5
+        if data[at] != 0xFF or data[at + 1] & 0xF6 != 0xF0 or size < 7:
+            return  # Another kind of sound.
+        kept += data[at:at + size]
+        at += size
+    path.write_bytes(kept)
+
+
 def download(link, directory, progress, *, segmented=False):
     """Return a title and local filenames. The caller owns the temporary directory.
 
@@ -131,8 +148,12 @@ def download(link, directory, progress, *, segmented=False):
             ok, _ = downloader.download(str(path), descriptor)
             if not ok or not path.is_file() or not path.stat().st_size:
                 raise MediaError("download")
+            if downloader_type is HlsFD:
+                without_tags(path)
             files.append(path.name)
-        return {"title": info.get("title") or "ClipDock", "files": files, "remux": remux}
+        # With its length, to notice when the pieces did not make a whole.
+        return {"title": info.get("title") or "ClipDock", "files": files, "remux": remux,
+                "duration": info.get("duration") or 0}
 
 
 def run(link, directory, progress, *, segmented=False):

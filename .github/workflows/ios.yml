@@ -65,13 +65,16 @@ jobs:
           swift - "$container/Documents" ${{ inputs.public_sites && '1' || '0' }} <<'SWIFT'
           import AVFoundation
           let folder = URL(fileURLWithPath: CommandLine.arguments[1])
-          for name in ["split.mp4", "segments.mp4", "locked.mp4", "fragments.mp4"] {
+          for name in ["split.mp4", "segments.mp4", "locked.mp4", "packed.mp4", "fragments.mp4"] {
               let asset = AVURLAsset(url: folder.appendingPathComponent(name))
               let tracks = try await asset.load(.tracks)
               let duration = try await asset.load(.duration).seconds
               precondition(tracks.contains { $0.mediaType == .video } && duration > 0)
               if name != "fragments.mp4" { precondition(tracks.contains { $0.mediaType == .audio }) }
               if name == "segments.mp4" { precondition((1.0...1.5).contains(duration)) }
+              if name == "packed.mp4" {
+                  for track in tracks { precondition((1.0...1.5).contains(try await track.load(.timeRange).duration.seconds)) }
+              }
           }
           if CommandLine.arguments[2] == "1" {
               let files = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)

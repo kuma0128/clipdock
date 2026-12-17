@@ -68,7 +68,8 @@ private struct ContentView: View {
             .tint(Color(uiColor: .link))
             .quickLookPreview($preview)
             .onChange(of: scenePhase) { _, phase in
-                if phase == .active { downloads.refresh() }
+                if phase == .active { downloads.returned() }
+                if phase == .background { downloads.left() }
             }
         }
     }

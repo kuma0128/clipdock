@@ -103,7 +103,7 @@ class PasteDownloadTest {
         }
         // Separate picture and sound, a stream in pieces, the same one encrypted, and pieces of an MP4 without sound.
         for ((path, sound, seconds) in listOf(Triple("split.mpd", true, 0.5..0.8), Triple("segments.m3u8", true, 1.1..1.5),
-            Triple("locked.m3u8", true, 1.1..1.5), Triple("fragments.mpd", false, 0.4..0.8))) {
+            Triple("locked.m3u8", true, 1.1..1.5), Triple("packed.m3u8", true, 1.1..1.5), Triple("fragments.mpd", false, 0.4..0.8))) {
             val file = save(path, path.substringBefore('.'))
             assertEquals("video/mp4", file.mime)
             val reader = MediaExtractor()

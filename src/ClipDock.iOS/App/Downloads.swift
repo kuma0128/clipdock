@@ -21,6 +21,7 @@ private struct MediaResult: Decodable {
     let title: String?
     let files: [String]?
     let remux: Bool?
+    let duration: Double?
     let error: String?
 }
 
@@ -56,7 +57,7 @@ private func fetchMedia(_ link: URL, into folder: URL, task: Task<Void, Never>,
 }
 
 @concurrent
-private func finishedMedia(_ files: [URL], in folder: URL, remux: Bool) async throws -> URL {
+private func finishedMedia(_ files: [URL], in folder: URL, remux: Bool, duration: Double) async throws -> URL {
     guard let first = files.first, files.count <= 2 else { throw SaveError.format }
     var output = first
     if remux || files.count == 2 {
@@ -73,6 +74,10 @@ private func finishedMedia(_ files: [URL], in folder: URL, remux: Bool) async th
     guard let tracks = try? await asset.load(.tracks),
           tracks.contains(where: { $0.mediaType == .video || $0.mediaType == .audio })
     else { throw SaveError.format }
+    // Pieces that do not fit together can end up as a file that is much too short.
+    if output != first, duration > 0, let length = try? await asset.load(.duration).seconds, length < duration * 0.9 - 2 {
+        throw SaveError.format
+    }
     return output
 }
 
@@ -114,8 +119,9 @@ final class Downloads {
     func paste(_ text: String) {
         guard !busy else { return }
         // Apps often share a link together with the title.
-        guard let place = text.range(of: "https?://\\S+", options: [.regularExpression, .caseInsensitive]),
-              let link = URL(string: String(text[place])),
+        let pattern = "^\\s*https?://\\S+\\s*$|(?<!blob:)https?://[^\\s<>\"“”「」『』（）【】、。，！？]+"
+        guard let place = text.range(of: pattern, options: [.regularExpression, .caseInsensitive]),
+              let link = URL(string: text[place].trimmingCharacters(in: .whitespacesAndNewlines)),
               let host = link.host, !host.isEmpty, link.user == nil, link.password == nil else {
             error = String(localized: "Copy an HTTP or HTTPS link to a video page or a video or audio file.")
             return
@@ -123,15 +129,20 @@ final class Downloads {
         error = nil
         status = String(localized: "Checking link…")
         percent = nil
-        stayAwake()
+        // The screen locks after half a minute otherwise, and a locked iPhone ends the transfer.
+        UIApplication.shared.isIdleTimerDisabled = true
         transfer = Task { await save(link) }
     }
 
-    // The screen locks after half a minute, and a locked iPhone ends the transfer. In the background iOS lets it go on for
-    // about as long, enough to look at something else.
-    private func stayAwake() {
-        UIApplication.shared.isIdleTimerDisabled = true
+    // With another app in front iOS lets a transfer go on for about half a minute, each time the app is left.
+    func left() {
+        guard busy, grace == .invalid else { return }
         grace = UIApplication.shared.beginBackgroundTask { [weak self] in self?.endGrace() }
+    }
+
+    func returned() {
+        endGrace()
+        refresh()
     }
 
     private func endGrace() {
@@ -163,7 +174,8 @@ final class Downloads {
             status = String(localized: "Checking file…")
             percent = nil
             let tracks = (media.files ?? []).map { folder.appendingPathComponent($0) }
-            let result = try await finishedMedia(tracks, in: folder, remux: media.remux == true)
+            let result = try await finishedMedia(tracks, in: folder, remux: media.remux == true,
+                                                 duration: media.duration ?? 0)
             try Task.checkCancellation()
             try store(result, title: media.title ?? "ClipDock")
             refresh()

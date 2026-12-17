@@ -11,6 +11,7 @@ on:
       - 'tests/iOS/*.m4a'
       - 'tests/iOS/*.m4v'
       - 'tests/iOS/*.ts'
+      - 'tests/iOS/*.aac'
       - 'scripts/android/**'
       - '.github/workflows/android.yml'
 concurrency:

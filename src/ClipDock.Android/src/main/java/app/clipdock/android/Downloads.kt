@@ -73,7 +73,8 @@ internal class Downloads(private val app: Application) {
     fun paste(text: String) {
         if (cancellation != null) return
         // Apps often share a link together with the title.
-        val link = Regex("https?://\\S+", RegexOption.IGNORE_CASE).find(text)?.value
+        val link = Regex("^\\s*https?://\\S+\\s*$|(?<!blob:)https?://[^\\s<>\"“”「」『』（）【】、。，！？]+", RegexOption.IGNORE_CASE)
+            .find(text)?.value?.trim()
         val uri = link?.let(Uri::parse)
         if (link == null || uri?.host.isNullOrBlank() || uri?.encodedUserInfo != null) {
             error = R.string.error_invalid
@@ -166,7 +167,7 @@ internal class Downloads(private val app: Application) {
         val names = media.getJSONArray("files")
         val parts = (0 until names.length()).map { File(work, names.getString(it)) }
         main.post { if (!stop.get()) tell(R.string.saving_file, null) }
-        val file = finishMedia(parts, media.optBoolean("remux"), work, ::checkCancelled)
+        val file = finishMedia(parts, media.optBoolean("remux"), media.optDouble("duration", 0.0), work, ::checkCancelled)
         checkCancelled()
         return library.publish(file, media.getString("title"), ::checkCancelled)
     }

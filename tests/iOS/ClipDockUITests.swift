@@ -58,6 +58,8 @@ final class ClipDockUITests: XCTestCase {
         XCTAssertTrue(app.buttons["segments.mp4"].waitForExistence(timeout: 30), app.debugDescription)
         pasteLink("locked.m3u8")
         XCTAssertTrue(app.buttons["locked.mp4"].waitForExistence(timeout: 30), app.debugDescription)
+        pasteLink("packed.m3u8")
+        XCTAssertTrue(app.buttons["packed.mp4"].waitForExistence(timeout: 30), app.debugDescription)
         pasteLink("fragments.mpd")
         XCTAssertTrue(app.buttons["fragments.mp4"].waitForExistence(timeout: 30), app.debugDescription)
         pasteLink("empty")
