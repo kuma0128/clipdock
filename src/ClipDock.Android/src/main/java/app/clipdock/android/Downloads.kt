@@ -1,6 +1,7 @@
 package app.clipdock.android
 
 import android.app.Application
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import androidx.compose.runtime.getValue
@@ -12,7 +13,6 @@ import com.chaquo.python.android.AndroidPlatform
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
-import java.net.URI
 import java.util.concurrent.CancellationException
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
@@ -68,9 +68,10 @@ internal class Downloads(private val app: Application) {
 
     fun paste(text: String) {
         if (cancellation != null) return
-        val link = text.trim()
-        val uri = runCatching { URI(link) }.getOrNull()
-        if (uri?.scheme?.lowercase() !in setOf("http", "https") || uri?.host.isNullOrBlank() || uri?.rawUserInfo != null) {
+        // Apps often share a link together with the title.
+        val link = Regex("https?://\\S+", RegexOption.IGNORE_CASE).find(text)?.value
+        val uri = link?.let(Uri::parse)
+        if (link == null || uri?.host.isNullOrBlank() || uri?.encodedUserInfo != null) {
             error = R.string.error_invalid
             return
         }

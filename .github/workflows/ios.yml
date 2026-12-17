@@ -65,7 +65,7 @@ jobs:
           swift - "$container/Documents" ${{ inputs.public_sites && '1' || '0' }} <<'SWIFT'
           import AVFoundation
           let folder = URL(fileURLWithPath: CommandLine.arguments[1])
-          for name in ["split.mp4", "segments.mp4", "fragments.mp4"] {
+          for name in ["split.mp4", "segments.mp4", "locked.mp4", "fragments.mp4"] {
               let asset = AVURLAsset(url: folder.appendingPathComponent(name))
               let tracks = try await asset.load(.tracks)
               let duration = try await asset.load(.duration).seconds
@@ -88,7 +88,7 @@ jobs:
               }
           }
           SWIFT
-          cmp "$container/Documents/tone.wav" <(curl -fsS http://127.0.0.1:18741/tone.wav)
+          for name in tone flaky; do cmp "$container/Documents/$name.wav" <(curl -fsS http://127.0.0.1:18741/tone.wav); done
           xcrun simctl terminate "$device" app.clipdock.ios || true
           xcrun simctl ui "$device" appearance light
           xcrun simctl launch "$device" app.clipdock.ios -AppleLanguages '(ja)' -AppleLocale ja_JP

@@ -1,5 +1,6 @@
 """Fetch one public media item with the downloaders available on the device."""
 import json
+import time
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -29,7 +30,8 @@ def download(link, directory, progress, *, segmented=False):
         protocols.update(m3u8=HlsFD, m3u8_native=HlsFD, http_dash_segments=DashSegmentsFD)
     supported = "[protocol~='^(" + "|".join(protocols) + ")$']"
     combined = f"b[ext=mp4]{supported}"
-    separate = f"bv[ext=mp4]{supported}+ba[ext=m4a]{supported}"
+    # HLS names the sound "mp4" as well.
+    separate = f"bv[ext=mp4]{supported}+ba[ext~='^(m4a|mp4)$']{supported}"
     formats = "/".join((
         *((separate, combined) if segmented else (combined, separate)),
         f"b{supported}", f"ba{supported}", f"bv{supported}",
@@ -37,19 +39,27 @@ def download(link, directory, progress, *, segmented=False):
     options = {
         "format": formats, "noplaylist": True, "playlistend": 1,
         "extract_flat": "in_playlist", "cachedir": False, "socket_timeout": 20,
-        "retries": 2, "js_runtimes": {}, "quiet": True, "noprogress": True,
+        "js_runtimes": {}, "quiet": True, "noprogress": True,
         "logger": QuietLogger(), "skip_unavailable_fragments": False,
-        "fragment_retries": 2,
     }
 
     def update(percent):
         if not progress(percent):
             raise MediaError("cancelled")
 
+    def wait(n):
+        """Before another attempt, longer each time: a phone that changes networks is back within a minute."""
+        end = time.monotonic() + min(2 ** n, 20)
+        while time.monotonic() < end:
+            update(-1)  # Says so when the user has had enough.
+            time.sleep(0.2)
+
+    options.update(retries=8, fragment_retries=6, retry_sleep_functions={"http": wait, "fragment": wait})
+
     update(-1)
     with YoutubeDL(options) as engine:
         info = engine.extract_info(link, download=False)
-        if (segmented and info and info.get("_type") in ("multi_video", "playlist")
+        if (info and info.get("_type") in ("multi_video", "playlist")
                 and info.get("extractor_key") in ("Twitter", "Generic")):
             entry = next(iter(info.get("entries") or []), None)
             info = engine.process_ie_result(entry, download=False) if entry else None
@@ -112,5 +122,7 @@ def run(link, directory, progress, *, segmented=False):
         return json.dumps(download(link, directory, progress, segmented=segmented))
     except MediaError as error:
         return json.dumps({"error": str(error)})
-    except (DownloadError, RequestError, OSError):
-        return '{"error":"download"}'
+    except (DownloadError, RequestError, OSError) as error:
+        # The site answered, but only with a kind of stream this device cannot save.
+        unsupported = "Requested format is not available" in str(error)
+        return json.dumps({"error": "format" if unsupported else "download"})

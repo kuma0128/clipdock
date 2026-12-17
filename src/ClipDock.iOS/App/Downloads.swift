@@ -1,6 +1,7 @@
 import AVFoundation
 import Foundation
 import Observation
+import UIKit
 
 private enum SaveError: LocalizedError {
     case single, format, download, storage, engine
@@ -88,6 +89,7 @@ final class Downloads {
     private let documents = URL.documentsDirectory
     private let staging = URL.temporaryDirectory.appendingPathComponent("ClipDock")
     private var transfer: Task<Void, Never>?
+    private var grace: UIBackgroundTaskIdentifier = .invalid
 
     init() {
         // A force-quit can leave an unfinished transfer in the app's private temporary folder.
@@ -111,10 +113,9 @@ final class Downloads {
 
     func paste(_ text: String) {
         guard !busy else { return }
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trimmed.rangeOfCharacter(from: .whitespacesAndNewlines) == nil,
-              let link = URL(string: trimmed, encodingInvalidCharacters: false),
-              ["http", "https"].contains(link.scheme?.lowercased() ?? ""),
+        // Apps often share a link together with the title.
+        guard let place = text.range(of: "https?://\\S+", options: [.regularExpression, .caseInsensitive]),
+              let link = URL(string: String(text[place])),
               let host = link.host, !host.isEmpty, link.user == nil, link.password == nil else {
             error = String(localized: "Copy an HTTP or HTTPS link to a video page or a video or audio file.")
             return
@@ -122,7 +123,21 @@ final class Downloads {
         error = nil
         status = String(localized: "Checking link…")
         percent = nil
+        stayAwake()
         transfer = Task { await save(link) }
+    }
+
+    // The screen locks after half a minute, and a locked iPhone ends the transfer. In the background iOS lets it go on for
+    // about as long, enough to look at something else.
+    private func stayAwake() {
+        UIApplication.shared.isIdleTimerDisabled = true
+        grace = UIApplication.shared.beginBackgroundTask { [weak self] in self?.endGrace() }
+    }
+
+    private func endGrace() {
+        guard grace != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(grace)
+        grace = .invalid
     }
 
     func cancel() {
@@ -136,6 +151,8 @@ final class Downloads {
         defer {
             try? manager.removeItem(at: folder)
             transfer = nil
+            UIApplication.shared.isIdleTimerDisabled = false
+            endGrace()
         }
         do {
             try manager.createDirectory(at: folder, withIntermediateDirectories: true)

@@ -3,6 +3,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO
 from pathlib import Path
 import math
+import socket
 import struct
 import time
 import wave
@@ -27,6 +28,9 @@ part0.ts
 part1.ts
 #EXT-X-ENDLIST
 """
+# The same video encrypted, as some sites send it.
+locked = hls.replace(b"part", b"locked").replace(
+    b"#EXTINF", b'#EXT-X-KEY:METHOD=AES-128,URI="locked.key",IV=0x00000000000000000000000000000000\n#EXTINF', 1)
 dash = b"""<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT0.6S">
 <Period><AdaptationSet mimeType="video/mp4"><Representation id="v" codecs="avc1.64000A" bandwidth="45000">
 <SegmentList timescale="10" duration="6"><Initialization sourceURL="init.m4s"/>
@@ -38,6 +42,10 @@ responses = {
     "/live.m3u8": ("application/vnd.apple.mpegurl", hls.replace(b"#EXT-X-ENDLIST", b"")),
     "/part0.ts": ("video/mp2t", Path(__file__).with_name("part0.ts").read_bytes()),
     "/part1.ts": ("video/mp2t", Path(__file__).with_name("part1.ts").read_bytes()),
+    "/locked.m3u8": ("application/vnd.apple.mpegurl", locked),
+    "/locked.key": ("application/octet-stream", b"ClipDock test 16"),
+    "/locked0.ts": ("video/mp2t", Path(__file__).with_name("locked0.ts").read_bytes()),
+    "/locked1.ts": ("video/mp2t", Path(__file__).with_name("locked1.ts").read_bytes()),
     "/fragments.mpd": ("application/dash+xml", dash),
     "/init.m4s": ("video/mp4", fragmented[:first_fragment]),
     "/part.m4s": ("video/mp4", fragmented[first_fragment:]),
@@ -47,13 +55,22 @@ responses = {
     "/sample.mp4": ("video/mp4", Path(__file__).with_name("sample.mp4").read_bytes()),
     "/tone.wav": ("audio/wav", buffer.getvalue()),
     "/slow.wav": ("audio/wav", buffer.getvalue()),
+    "/flaky.wav": ("audio/wav", buffer.getvalue()),
     "/watch": ("text/html", page),
     "/empty": ("text/html", b"<html><title>No media</title></html>"),
 }
 
 
 class Handler(BaseHTTPRequestHandler):
+    flaky = 0
+
     def do_GET(self):
+        # Looked at once, then the connection drops halfway and is gone for the next attempt.
+        if self.path == "/flaky.wav":
+            Handler.flaky += 1
+        if self.path == "/flaky.wav" and Handler.flaky == 3:
+            self.connection.shutdown(socket.SHUT_RDWR)
+            return
         if self.path not in responses:
             self.send_error(404)
             return
@@ -62,6 +79,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", mime)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
+        if self.path == "/flaky.wav" and Handler.flaky == 2:
+            body = body[:len(body) // 2]
         if self.path != "/slow.wav":
             self.wfile.write(body)
             return

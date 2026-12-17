@@ -48,10 +48,16 @@ final class ClipDockUITests: XCTestCase {
         pasteLink("tone.wav")
         let tone = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", "tone.wav")).firstMatch
         XCTAssertTrue(tone.waitForExistence(timeout: 30))
+        // With the words an app shares together with a link, and a connection that drops on the way.
+        UIPasteboard.general.string = "ClipDock の音声 http://127.0.0.1:18741/flaky.wav"
+        paste.tap()
+        XCTAssertTrue(app.buttons["flaky.wav"].waitForExistence(timeout: 60), app.debugDescription)
         pasteLink("split.mpd")
         XCTAssertTrue(app.buttons["split.mp4"].waitForExistence(timeout: 30), app.debugDescription)
         pasteLink("segments.m3u8")
         XCTAssertTrue(app.buttons["segments.mp4"].waitForExistence(timeout: 30), app.debugDescription)
+        pasteLink("locked.m3u8")
+        XCTAssertTrue(app.buttons["locked.mp4"].waitForExistence(timeout: 30), app.debugDescription)
         pasteLink("fragments.mpd")
         XCTAssertTrue(app.buttons["fragments.mp4"].waitForExistence(timeout: 30), app.debugDescription)
         pasteLink("empty")

@@ -18,10 +18,12 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -81,6 +83,13 @@ class MainActivity : ComponentActivity() {
 private fun DownloadScreen(downloads: Downloads, paste: () -> Unit, open: (SavedFile) -> Unit, share: (SavedFile) -> Unit) {
     val colors = MaterialTheme.colorScheme
     val sectionShape = RoundedCornerShape(24.dp)
+    // With the screen off Android stops the app, and the transfer with it.
+    val view = LocalView.current
+    val busy = downloads.status != null
+    DisposableEffect(view, busy) {
+        view.keepScreenOn = busy
+        onDispose { view.keepScreenOn = false }
+    }
     Surface(modifier = Modifier.fillMaxSize(), color = colors.background) {
         Box(Modifier.safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
             LazyColumn(modifier = Modifier.widthIn(max = 640.dp).fillMaxSize(),

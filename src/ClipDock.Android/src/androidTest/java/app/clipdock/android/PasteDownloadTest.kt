@@ -35,9 +35,9 @@ class PasteDownloadTest {
             }
             device.findObject(pasteButton).click()
         }
-        fun save(path: String, name: String): SavedFile {
+        fun save(path: String, name: String, words: String = ""): SavedFile {
             val before = library.saved().map { it.uri }.toSet()
-            paste("$origin/$path")
+            paste("$words$origin/$path")
             val deadline = SystemClock.elapsedRealtime() + 65000
             while (SystemClock.elapsedRealtime() < deadline) {
                 val file = library.saved().firstOrNull { it.uri !in before }
@@ -56,7 +56,9 @@ class PasteDownloadTest {
         assertTrue(device.wait(Until.hasObject(By.text(context.getString(R.string.error_invalid))), 5000))
         val video = save("watch", "ClipDock Sample")
         val audio = save("tone.wav", "tone")
-        for ((file, hashArg) in listOf(video to "videoHash", audio to "audioHash")) {
+        // With the words an app shares together with a link, and a connection that drops on the way.
+        val flaky = save("flaky.wav", "flaky", "ClipDock の音声 ")
+        for ((file, hashArg) in listOf(video to "videoHash", audio to "audioHash", flaky to "audioHash")) {
             val bytes = context.contentResolver.openInputStream(file.uri)!!.use { it.readBytes() }
             val digest = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
             assertEquals(InstrumentationRegistry.getArguments().getString(hashArg), digest)
