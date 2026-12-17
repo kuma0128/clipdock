@@ -176,6 +176,20 @@ internal static class RunningApp
         library.Remove(item);
         Call("ShowFromTray");
         Check("and the icon opens it", main.IsVisible);
+
+        // The page behind the settings is dimmed: the Tab key must not wander off to it.
+        var layer = (FrameworkElement)main.FindName("SettingsLayer");
+        typeof(MainWindow).GetMethod("OpenSettings_Click", Private)!.Invoke(main, [main, new RoutedEventArgs()]);
+        await Task.Delay(200);
+        var strayed = "";
+        for (var i = 0; i < 12 && strayed.Length == 0; i++)
+        {
+            var focused = System.Windows.Input.FocusManager.GetFocusedElement(main) as FrameworkElement;
+            if (focused is null || !layer.IsAncestorOf(focused)) strayed = $"{focused?.Name ?? "nothing"} after {i}";
+            else focused.MoveFocus(new System.Windows.Input.TraversalRequest(System.Windows.Input.FocusNavigationDirection.Next));
+        }
+        Check("the Tab key stays in the open settings", strayed.Length == 0, strayed);
+        Call("CloseSettings");
     }
 
     // The browser behind the sign-in session ends when it is not needed, unless that would sign the user out of a site.

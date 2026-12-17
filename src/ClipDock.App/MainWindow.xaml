@@ -197,8 +197,8 @@
       </Border>
     </Grid>
 
-    <!-- Settings slide over the right edge; the dimmed page behind closes them. -->
-    <Grid x:Name="SettingsLayer" Grid.RowSpan="2" Visibility="Collapsed">
+    <!-- Settings slide over the right edge; the dimmed page behind closes them, and the Tab key stays in front of it. -->
+    <Grid x:Name="SettingsLayer" Grid.RowSpan="2" Visibility="Collapsed" KeyboardNavigation.TabNavigation="Cycle" KeyboardNavigation.ControlTabNavigation="Cycle">
       <Border Background="{DynamicResource Scrim}" MouseLeftButtonDown="SettingsScrim_MouseLeftButtonDown" />
       <Border HorizontalAlignment="Right" Width="380" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="1,0,0,0">
         <Border.Effect><DropShadowEffect BlurRadius="28" ShadowDepth="0" Opacity="0.18" /></Border.Effect>
