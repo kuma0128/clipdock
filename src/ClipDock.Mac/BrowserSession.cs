@@ -35,12 +35,18 @@ internal sealed class BrowserSession
 
     internal Task WhenReadyAsync() => ready.Task;
 
+    // A web view whose process has ended may never answer.
+    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(15);
     private async Task<List<SessionCookie>> CookiesAsync(string url)
     {
-        try { await ready.Task.WaitAsync(TimeSpan.FromSeconds(15)); }
-        catch (TimeoutException) { throw new InvalidOperationException(ClipDock.Core.Localization.Text("ログイン情報を読み込めませんでした。アプリを開き直して再試行してください。")); }
-        var manager = store.TryGetCookieManager() ?? throw new InvalidOperationException(ClipDock.Core.Localization.Text("ログイン情報を読み込めませんでした。アプリを開き直して再試行してください。"));
-        return (await manager.GetCookiesAsync()).Where(c => SiteSessionScope.AllowsCookie(url, c.Domain)).Select(Convert).ToList();
+        static InvalidOperationException Unreadable() => new(ClipDock.Core.Localization.Text("ログイン情報を読み込めませんでした。アプリを開き直して再試行してください。"));
+        try
+        {
+            await ready.Task.WaitAsync(Patience);
+            var manager = store.TryGetCookieManager() ?? throw Unreadable();
+            return (await manager.GetCookiesAsync().WaitAsync(Patience)).Where(c => SiteSessionScope.AllowsCookie(url, c.Domain)).Select(Convert).ToList();
+        }
+        catch (TimeoutException) { throw Unreadable(); }
     }
 
     private static SessionCookie Convert(Cookie cookie) => new(cookie.Domain, cookie.Path, cookie.Name, cookie.Value, cookie.Secure, cookie.HttpOnly,
@@ -50,7 +56,10 @@ internal sealed class BrowserSession
     {
         if (!request.UseLogin || SiteSessionScope.CookieOrigins(request.Url).Length == 0) return null;
         ct.ThrowIfCancellationRequested();
-        var cookies = await CookiesAsync(request.Url);
+        List<SessionCookie> cookies;
+        // Most videos need no login: without a readable session the save goes on, and a site that does ask for one says so.
+        try { cookies = await CookiesAsync(request.Url); }
+        catch (InvalidOperationException) { return null; }
         ct.ThrowIfCancellationRequested();
         return HasLogin(request.Url, cookies) ? SessionCookieFile.Create(request.Url, cookies, Path.Combine(AppPaths.Data, "sessions")) : null;
     }
