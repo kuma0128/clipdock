@@ -54,6 +54,32 @@ internal static class LibraryChecks
             Assert(library.AddAll("", Request(""), output, out problem) == "" && problem!.Contains("http または https"));
         });
 
+        check("the computer does not fall asleep by itself while a save is waiting or running", () =>
+        {
+            // What the system itself says is holding it awake. Windows tells only an administrator, which CI is.
+            static string? Holders()
+            {
+                if (!OperatingSystem.IsWindows() && !OperatingSystem.IsMacOS() || OperatingSystem.IsWindows() && !Environment.IsPrivilegedProcess) return null;
+                var start = OperatingSystem.IsMacOS() ? new System.Diagnostics.ProcessStartInfo("/usr/bin/pmset", "-g assertions") : new("powercfg", "/requests");
+                start.RedirectStandardOutput = true; start.UseShellExecute = false;
+                using var process = System.Diagnostics.Process.Start(start)!;
+                return process.StandardOutput.ReadToEnd();
+            }
+            const string reason = "ClipDock is saving a video";
+            var library = new DownloadLibrary();
+            var end = Signal();
+            foreach (var name in new[] { "a", "b", "c" }) library.Add(Request("https://example.com/" + name), output);
+            Assert(!StayAwake.Held, "nothing has started");
+            var left = 3; var settled = Signal();
+            library.Settled += _ => { if (Interlocked.Decrement(ref left) == 0) settled.SetResult(); };
+            library.Start((_, _) => end.Task);
+            Assert(StayAwake.Held == (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()));
+            Assert(Holders()?.Contains(reason) != false, "the system does not know of it");
+            end.SetResult();
+            Assert(settled.Task.Wait(TimeSpan.FromSeconds(10)) && !StayAwake.Held, "it goes on after the last save");
+            Assert(Holders()?.Contains(reason) != true, "the system still holds it");
+        });
+
         check("sign-in opens at the newest failed save, or at the newest one", () =>
         {
             var library = new DownloadLibrary();

@@ -103,6 +103,7 @@ public sealed class DownloadLibrary
             operations.Add(item, operation);
             _ = ObserveAsync(item, operation);
         }
+        StayAwake.While(operations.Count > 0);
     }
 
     // Nothing starts while the engine is fetched or updated; the items that wait for it say so.
@@ -125,6 +126,7 @@ public sealed class DownloadLibrary
         finally
         {
             operations.Remove(item);
+            StayAwake.While(operations.Count > 0);
             if (item.IsCompleted || item.IsFailed) unseen.Add(item);
             Settled?.Invoke(item);
         }
