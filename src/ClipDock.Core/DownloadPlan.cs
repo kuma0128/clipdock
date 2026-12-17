@@ -13,6 +13,16 @@ public static class DownloadPlan
     // HDR comes only in codecs some players lack, and looks pale on an ordinary screen: it is for the best quality alone.
     public static string FormatSort(string quality) => quality == "best" ? "lang,quality,res,fps,hdr:12,vcodec:h264,acodec:aac"
         : $"lang,res:{quality},quality,vcodec:h264,fps,hdr:12,acodec:aac";
+    // Up to 1080p a video that plays everywhere counts more than the largest one: many sites have their largest in HEVC,
+    // VP9 or AV1 alone, of which some players show no picture. H.264 it is, or an MP4 that does not tell what it is, unless
+    // the site has that much smaller only. The last choice takes anything, so no video is ruled out.
+    public static string FormatChoice(string quality)
+    {
+        var least = quality switch { "1080" => 540, "720" => 480, "480" => 360, _ => 0 };
+        const string plays = "[ext=mp4][vcodec~=?'^(avc|h264)']";
+        string[] kinds = least == 0 ? [""] : [$"{plays}[width>=?{least}][height>=?{least}]", $"[width>={least}][height>={least}]", plays, ""];
+        return string.Join('/', kinds.Select(kind => $"bv*{kind}+ba/b{kind}"));
+    }
     // Title, artist and date for music players. Not the page's address, which can carry a signature, nor its description.
     private static readonly string[] Tags = ["--embed-metadata", .. new[] { "comment", "purl", "description", "synopsis" }.SelectMany(tag => new[] { "--parse-metadata", $":(?P<meta_{tag}>)" })];
     // What becomes of a file that is no MP4. The picture and every sound track, nothing else: cover art, subtitles and fonts
@@ -67,7 +77,7 @@ public static class DownloadPlan
         const string report = "-progress " + ConversionFile;
         string[] formatArgs = request.Format == "mp3"
             ? ["--format", "ba/b", "--extract-audio", "--audio-format", "mp3", "--audio-quality", "0", .. Tags, .. far ? Array.Empty<string>() : ["--postprocessor-args", "ExtractAudio+ffmpeg_o:" + report]]
-            : ["--format", "bv*+ba/b", "--format-sort", FormatSort(request.Quality),
+            : ["--format", FormatChoice(request.Quality), "--format-sort", FormatSort(request.Quality),
                 "--merge-output-format", "mp4", "--recode-video", "mp4", "--postprocessor-args", "VideoConvertor+ffmpeg_o:" + Conversion + (far ? "" : " " + report)];
         foreach (var arg in formatArgs) start.ArgumentList.Add(arg);
         start.ArgumentList.Add("--no-plugin-dirs");

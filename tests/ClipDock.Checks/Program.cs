@@ -436,7 +436,7 @@ Check("CLI uses discrete arguments and URL terminator, ignores external configs"
     Assert(start.ArgumentList[start.ArgumentList.IndexOf("--output") + 1] == "%(playlist_index|0)s-%(id.-40:)#S.%(ext)s" && !start.ArgumentList.Contains("--match-filters"));
     var again = DownloadPlan.Create(new DownloadRequest { Url = url }, Rooted("tool space"), Rooted("video space"), new string('a', 32), null, ["2-abc-1_2", "it's", "", "x y"]).ArgumentList;
     Assert(again[again.IndexOf("--match-filters") + 1] == "clipdock_key!='2-abc-1_2'" && again[again.IndexOf("--match-filters") - 1] == "pre_process:%(playlist_index|0)s-%(id.-40\\:)#S:%(clipdock_key)s", "only ids that need no quoting are passed over");
-    Assert(start.ArgumentList.Contains("bv*+ba/b"));
+    Assert(start.ArgumentList.Contains(DownloadPlan.FormatChoice("1080")));
     // Given to the engine as one argument, which it takes apart at spaces: none of its parts may hold a space or a quote.
     var conversion = start.ArgumentList[start.ArgumentList.IndexOf("--postprocessor-args") + 1];
     Assert(conversion.EndsWith(" -progress clipdock.progress", StringComparison.Ordinal));
@@ -452,8 +452,10 @@ Check("a chosen quality comes before every other preference and never rules a vi
     {
         var args = DownloadPlan.Create(new DownloadRequest { Url = "https://a.test", Quality = quality }, Rooted("tools"), videos, new string('b', 32)).ArgumentList;
         var fields = args[args.IndexOf("--format-sort") + 1].Split(',').ToList();
-        // A filter would fail where only larger pictures exist, and one on the height would take upright videos for wide ones.
-        Assert(args[args.IndexOf("--format") + 1] == "bv*+ba/b" && !args.Any(a => a.Contains("height")));
+        // A filter alone would fail where only larger pictures exist, and one on the height would take upright videos for wide ones.
+        var choice = args[args.IndexOf("--format") + 1];
+        Assert(choice.EndsWith("bv*+ba/b", StringComparison.Ordinal) && !choice.Contains("<="), choice);
+        Assert(choice.Contains("avc") == quality is "480" or "720" or "1080" && choice.Split("[width>=").Length == choice.Split("[height>=").Length, choice);
         Assert(quality == "best" == fields.IndexOf("hdr:12") < fields.IndexOf("vcodec:h264"), "HDR before a codec that plays everywhere only for the best quality");
         Assert(fields[0] == "lang" && (quality == "best" ? fields[1] == "quality" && fields[2] == "res" : fields[1] == "res:" + quality && fields[2] == "quality"));
     }
