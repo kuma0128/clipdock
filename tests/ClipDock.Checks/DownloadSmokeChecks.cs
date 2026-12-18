@@ -131,7 +131,16 @@ internal static class DownloadSmokeChecks
             var recorded = broadcast.State == "completed" ? (await ProbeAsync(broadcast.FilePath, "stream=nb_read_packets", "csv=p=0", ["-count_packets"])).Trim() : broadcast.Detail;
             // It begins a little before the moment it is joined, at a piece of ten frames, and the last of them is there.
             if (!int.TryParse(recorded, out var live) || live is < 60 or > 120 || live % 10 != 0 || !recording) throw new Exception($"A live stream of 120 frames: {recorded}; said so: {recording}");
-            Console.WriteLine("PASS a live stream is recorded to its end and says so");
+            // Stopped halfway, what was recorded is kept.
+            var stopped = Job("/stopped/live.m3u8");
+            jobs.Remove(stopped);
+            var stopping = Enqueue(stopped);
+            await Until(() => stopped.Detail.Contains("00:00:06"));
+            stopping.Cancel();
+            await stopping.Completion.WaitAsync(TimeSpan.FromSeconds(60)).ContinueWith(_ => { });
+            var keptFrames = stopped.State == "completed" ? (await ProbeAsync(stopped.FilePath, "stream=nb_read_packets", "csv=p=0", ["-count_packets"])).Trim() : stopped.Detail;
+            if (!int.TryParse(keptFrames, out var part) || part is < 60 or >= 400) throw new Exception($"A live stream stopped after six seconds: {stopped.State}, {keptFrames} frames");
+            Console.WriteLine("PASS a live stream is recorded to its end and says so, and what was recorded is kept when it is stopped");
 
             // A segmented video with one piece missing: the others arrive, and the retry must not skip any. The engine's own
             // note of where to resume is wrong most of the time then.

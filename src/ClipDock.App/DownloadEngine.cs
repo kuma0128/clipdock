@@ -35,7 +35,7 @@ public static partial class DownloadEngine
     [GeneratedRegex(@"^\[download\] Got error: (.*?)\.? ?Giving up after \d+ retries")]
     private static partial Regex GaveUpPattern();
 
-    private const string LiveNote = "ライブ配信を録画しています。配信が終わるまで続きます。";
+    private const string LiveNote = "ライブ配信を録画しています。キャンセルすると、それまでの分を保存します。";
 
     public static async Task RunAsync(DownloadItem item, string tools, Action<Action> dispatch, CancellationToken ct,
         Func<DownloadRequest, CancellationToken, Task<SessionCookieFile?>>? sessionProvider = null)
@@ -146,6 +146,8 @@ public static partial class DownloadEngine
             var source = default(JsonElement);
             string?[] tracks = [];
             var live = false;
+            // The file the engine is writing, as it will be named.
+            var named = "";
             var conversion = Path.Combine(work.Location, DownloadPlan.ConversionFile);
             void Stop() { try { if (!process.HasExited) process.Kill(true); } catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or AggregateException) { } }
             // Nothing is ever typed into the engine: an immediate EOF makes any prompt fail fast instead of hanging the queue.
@@ -212,7 +214,8 @@ public static partial class DownloadEngine
                         // "page-2" is the second video on a page that gives its videos no id.
                         var byPlaceOnly = Told("extractor_key") is "Generic" or "HTML5MediaEmbed" || Told("id").EndsWith("-" + place, StringComparison.Ordinal);
                         // The time is the file's last change for an address that leads straight to a file.
-                        var video = new VideoSource(Told("title"), Told("id"), place, Path.GetFileNameWithoutExtension(JsonSerializer.Deserialize<string>(line[14..]) ?? ""),
+                        named = Path.GetFileName(JsonSerializer.Deserialize<string>(line[14..]) ?? "");
+                        var video = new VideoSource(Told("title"), Told("id"), place, Path.GetFileNameWithoutExtension(named),
                             byPlaceOnly, Told("timestamp").Length + Told("filesize").Length > 0, Told("format_id") + " " + Told("timestamp") + " " + Told("filesize"),
                             tracks.Length > 0 ? [.. tracks.Select(address => address ?? "")] : [Told("url")],
                             double.TryParse(Told("duration"), System.Globalization.CultureInfo.InvariantCulture, out var seconds) ? seconds : 0);
@@ -292,7 +295,37 @@ public static partial class DownloadEngine
             await Task.WhenAll(stdout, stderr);
             ended.Cancel();
             await watch;
+            // Someone who stops a recording wants what was recorded. The engine writes a live stream as it comes.
+            if (ct.IsCancellationRequested && live && named.Length > 0 && await KeepRecordingAsync(work, named)) return 0;
             return process.ExitCode;
+        }
+
+        async Task<bool> KeepRecordingAsync(WorkFolder work, string name)
+        {
+            var part = Path.Combine(work.Location, name + ".part");
+            if (!File.Exists(part)) return false;
+            dispatch(() => item.Detail = ClipDock.Core.Localization.Text("録画した分を保存しています…"));
+            var target = Path.Combine(work.Location, Path.GetFileNameWithoutExtension(name) + (item.Request.Format == "mp3" ? ".mp3" : ".mp4"));
+            string[] how = item.Request.Format == "mp3" ? ["-vn", "-c:a", "libmp3lame", "-q:a", "0"] : ["-map", "0:V?", "-map", "0:a?", "-c", "copy", "-movflags", "+faststart"];
+            var start = new ProcessStartInfo(Path.Combine(tools, AppPaths.Executable("ffmpeg")))
+            { UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true };
+            foreach (var argument in (string[])["-v", "error", "-nostdin", "-y", "-i", part, .. how, target]) start.ArgumentList.Add(argument);
+            using var ffmpeg = new Process { StartInfo = start };
+            try { ffmpeg.Start(); } catch (System.ComponentModel.Win32Exception) { return false; }
+            EngineJob.Add(ffmpeg);
+            try { ffmpeg.StandardInput.Close(); } catch (IOException) { }
+            var said = Task.WhenAll(ffmpeg.StandardOutput.ReadToEndAsync(), ffmpeg.StandardError.ReadToEndAsync());
+            using var limit = new CancellationTokenSource(TimeSpan.FromMinutes(30));
+            try { await ffmpeg.WaitForExitAsync(limit.Token); }
+            catch (OperationCanceledException)
+            {
+                try { ffmpeg.Kill(true); } catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+                return false;
+            }
+            await said;
+            if (ffmpeg.ExitCode != 0 || !File.Exists(target)) return false;
+            work.EngineFinished(target);
+            return true;
         }
     }
 }

@@ -1014,10 +1014,15 @@
     "没有可按所选格式保存的视频或音频。请选择其他格式或画质，或确认网址是视频本身的页面。",
     "No hay vídeo ni audio que se pueda guardar en el formato elegido. Elige otro formato o calidad, o comprueba que la URL sea la página del propio vídeo."
   ],
-  "ライブ配信を録画しています。配信が終わるまで続きます。": [
-    "Recording a live stream. It goes on until the stream ends.",
-    "正在录制直播，直到直播结束。",
-    "Grabando una emisión en directo. Continuará hasta que termine."
+  "ライブ配信を録画しています。キャンセルすると、それまでの分を保存します。": [
+    "Recording a live stream. Cancel to keep what has been recorded.",
+    "正在录制直播。取消后会保存已录制的部分。",
+    "Grabando una emisión en directo. Si cancelas, se guarda lo grabado hasta ese momento."
+  ],
+  "録画した分を保存しています…": [
+    "Saving what was recorded…",
+    "正在保存已录制的部分…",
+    "Guardando lo grabado…"
   ],
   "通信が途切れました。再接続しています…": [
     "Connection lost. Reconnecting…",
