@@ -1,6 +1,6 @@
 # ClipDock — full text of the English website
 
-> The home, help and privacy pages of https://clipdock-d6z.pages.dev/en/ as Markdown, generated from the pages themselves. ClipDock 1.0.9 is a free Windows and Mac app that saves video as MP4 and audio as MP3 from a URL. A short summary with links is in https://clipdock-d6z.pages.dev/llms.txt. The same pages exist in Japanese (https://clipdock-d6z.pages.dev/), Simplified Chinese (https://clipdock-d6z.pages.dev/zh-cn/) and Spanish (https://clipdock-d6z.pages.dev/es/).
+> The home, help and privacy pages of https://clipdock-d6z.pages.dev/en/ as Markdown, generated from the pages themselves. ClipDock 1.0.10 is a free Windows and Mac app that saves video as MP4 and audio as MP3 from a URL. A short summary with links is in https://clipdock-d6z.pages.dev/llms.txt. The same pages exist in Japanese (https://clipdock-d6z.pages.dev/), Simplified Chinese (https://clipdock-d6z.pages.dev/zh-cn/) and Spanish (https://clipdock-d6z.pages.dev/es/).
 
 ---
 
@@ -24,25 +24,25 @@ Save audio only
 
 Files stay on your PC, in the folder you choose. App languages: 日本語 · English · 简体中文 · Español
 
-Free download · Version 1.0.9
+Free download · Version 1.0.10
 
-- [Windows (Windows 10 / 11 (x64))](https://clipdock-d6z.pages.dev/downloads/ClipDock-1.0.9-win-x64-unsigned-setup.exe)
-- [Mac (Apple silicon) (macOS 14 or later · M1 or newer)](https://clipdock-d6z.pages.dev/downloads/ClipDock-1.0.9-mac-arm64-unsigned.dmg)
-- [Mac (Intel) (macOS 14 or later · Intel processor)](https://clipdock-d6z.pages.dev/downloads/ClipDock-1.0.9-mac-x64-unsigned.dmg)
+- [Windows (Windows 10 / 11 (x64))](https://clipdock-d6z.pages.dev/downloads/ClipDock-1.0.10-win-x64-unsigned-setup.exe)
+- [Mac (Apple silicon) (macOS 14 or later · M1 or newer)](https://clipdock-d6z.pages.dev/downloads/ClipDock-1.0.10-mac-arm64-unsigned.dmg)
+- [Mac (Intel) (macOS 14 or later · Intel processor)](https://clipdock-d6z.pages.dev/downloads/ClipDock-1.0.10-mac-x64-unsigned.dmg)
 
 SHA-256 (click a value to select all of it)
 
 **Windows**
 
-`050ca959c0f5f582bd45e85ba63d46ef34df7587a59a447413c91365bd3d88c4`
+`f51bcaa67f37092742e8632ea00166ff0346ed201ad6671a78d679e210649391`
 
 **Mac (Apple silicon)**
 
-`f47764adcefd8d06ed79f5f8ea064d038b8a24049ed4c690885018626eefdc6d`
+`46de669da22034168f0533d8d95bb55204d0214e5e386c03e46a5ea3859d1d98`
 
 **Mac (Intel)**
 
-`08fa4fb9ffc678309e6373b55accacdee15ef935c0eb1a3cd06f77aaac317909`
+`35e5bf2f81abcfee4eb7cc6226cea1a0878a967546a5055c3222e361fde15c8f`
 
 To check a file, run `Get-FileHash file-name` in PowerShell on Windows or `shasum -a 256 file-name` in Terminal on Mac, and compare the result with the value above. Letter case does not matter.
 
@@ -142,7 +142,7 @@ Source: https://clipdock-d6z.pages.dev/en/help
 
 Setup instructions, saving options and checks to try when a download fails.
 
-[Download for Windows](https://clipdock-d6z.pages.dev/downloads/ClipDock-1.0.9-win-x64-unsigned-setup.exe) Download for Mac: [Apple silicon](https://clipdock-d6z.pages.dev/downloads/ClipDock-1.0.9-mac-arm64-unsigned.dmg) · [Intel](https://clipdock-d6z.pages.dev/downloads/ClipDock-1.0.9-mac-x64-unsigned.dmg)
+[Download for Windows](https://clipdock-d6z.pages.dev/downloads/ClipDock-1.0.10-win-x64-unsigned-setup.exe) Download for Mac: [Apple silicon](https://clipdock-d6z.pages.dev/downloads/ClipDock-1.0.10-mac-arm64-unsigned.dmg) · [Intel](https://clipdock-d6z.pages.dev/downloads/ClipDock-1.0.10-mac-x64-unsigned.dmg)
 
 ## Installation
 
@@ -219,7 +219,7 @@ You can paste several URLs at once, separated by spaces or line breaks. From sha
 
 If the connection drops, ClipDock tries to reconnect for about a minute. A finished file is checked to be playable before it is placed in your destination, and an existing file of the same name is never overwritten.
 
-ClipDock saves two items at a time. Conversion counts as one of the two. Further items show “Queued” and start by themselves when a slot frees. Finished files stay in “Saved files”, newest first.
+ClipDock saves two items at a time. Conversion counts as one of the two. Further items show “Queued” and start by themselves when a slot frees. While anything is saving or queued, the computer does not go to sleep by itself (the screen still turns off as set). Finished files stay in “Saved files”, newest first.
 
 An item that failed (shown in red), was cancelled or was interrupted shows the reason with “Retry”, “Source page” and ×. “Retry” tries the same URL and format again. × (“Remove from list”) removes the item and its unfinished work files. Saved video and audio files and login data are not touched.
 
@@ -229,7 +229,7 @@ MP4 saves video; MP3 saves audio only. The quality field is disabled for MP3. Th
 
 480p, 720p, 1080p and 4K are maximum resolutions, counted along the shorter side: 1080p for an upright video is 1080 × 1920. If a site has nothing at or below the limit, the nearest quality is saved. A 1080p source is not enlarged to 4K. “Best” cannot improve on the source stream.
 
-Separate audio and video streams share one progress indicator. Downloading and conversion advance to 95%; the job reaches 100% after the finished file is verified. The completed MP4 or MP3 is placed in your destination folder. MP4 may retain the source codec; if a device cannot play it, trying 1080p or lower may help.
+Separate audio and video streams share one progress indicator. Downloading and conversion advance to 95%; the job reaches 100% after the finished file is verified. During a conversion, its progress and the time left are shown. The completed MP4 or MP3 is placed in your destination folder. At 1080p and below, ClipDock chooses a format this computer can play. 4K and best quality may give a format other devices cannot play.
 
 ## Videos that require a login
 
@@ -277,7 +277,7 @@ ClipDock checks for engine updates when it starts and once a day. To check right
 
 Download and conversion files are kept in the hidden `.clipdock-work/<job-id>/` folder inside your destination. It is removed after success. Cancellation, failure or closing the app keeps it for retry. Removing the item with × (“Remove from list”) also removes its work files; completed media is kept.
 
-ClipDock does not remove DRM or bypass access restrictions. A `blob:` URL cannot be used directly; use the HTTP(S) URL of the video page. A live stream may keep running until the broadcast ends.
+ClipDock does not remove DRM or bypass access restrictions. A `blob:` URL cannot be used directly; use the HTTP(S) URL of the video page. A stream that is live is recorded until it ends, and the length recorded so far is shown.
 
 ## Remove items from the list or uninstall
 

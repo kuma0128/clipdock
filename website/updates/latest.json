@@ -1,20 +1,20 @@
 {
-  "version": "1.0.9",
+  "version": "1.0.10",
   "files": {
     "win-x64": {
-      "url": "/downloads/ClipDock-1.0.9-win-x64-unsigned-setup.exe",
-      "size": 47490101,
-      "sha256": "050ca959c0f5f582bd45e85ba63d46ef34df7587a59a447413c91365bd3d88c4"
+      "url": "/downloads/ClipDock-1.0.10-win-x64-unsigned-setup.exe",
+      "size": 47502675,
+      "sha256": "f51bcaa67f37092742e8632ea00166ff0346ed201ad6671a78d679e210649391"
     },
     "mac-arm64": {
-      "url": "/downloads/ClipDock-1.0.9-mac-arm64-unsigned.dmg",
-      "size": 51719894,
-      "sha256": "f47764adcefd8d06ed79f5f8ea064d038b8a24049ed4c690885018626eefdc6d"
+      "url": "/downloads/ClipDock-1.0.10-mac-arm64-unsigned.dmg",
+      "size": 51461113,
+      "sha256": "46de669da22034168f0533d8d95bb55204d0214e5e386c03e46a5ea3859d1d98"
     },
     "mac-x64": {
-      "url": "/downloads/ClipDock-1.0.9-mac-x64-unsigned.dmg",
-      "size": 53432570,
-      "sha256": "08fa4fb9ffc678309e6373b55accacdee15ef935c0eb1a3cd06f77aaac317909"
+      "url": "/downloads/ClipDock-1.0.10-mac-x64-unsigned.dmg",
+      "size": 53370769,
+      "sha256": "35e5bf2f81abcfee4eb7cc6226cea1a0878a967546a5055c3222e361fde15c8f"
     }
   }
 }
