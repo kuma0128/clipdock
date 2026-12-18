@@ -13,6 +13,7 @@ on:
       - 'tests/iOS/*.ts'
       - 'tests/iOS/*.aac'
       - 'scripts/android/**'
+      - 'tests/phone/**'
       - '.github/workflows/android.yml'
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -28,6 +29,9 @@ jobs:
       - uses: astral-sh/setup-uv@v7
         with:
           enable-cache: false
+      - name: Tell engine errors by their kind
+        # The engine as the app embeds it: pinned by requirements.txt, on Python 3.13 as Chaquopy runs it.
+        run: uv run --no-project --python 3.13 --with-requirements src/ClipDock.Android/requirements.txt python tests/phone/reasons.py
       - name: Build app and test APKs
         run: |
           export JAVA_HOME="$JAVA_HOME_17_X64"
