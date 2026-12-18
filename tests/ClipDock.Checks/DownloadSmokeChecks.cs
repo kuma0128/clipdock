@@ -13,9 +13,9 @@ internal static class DownloadSmokeChecks
         var dispatchGate = new object();
         var jobs = new List<DownloadItem>();
         void Dispatch(Action action) { lock (dispatchGate) action(); }
-        DownloadItem Job(string path, string format = "mp4", string quality = "2160")
+        DownloadItem Job(string path, string format = "mp4", string quality = "2160", string? folder = null)
         {
-            var item = new DownloadItem { OutputDirectory = output, Request = new DownloadRequest
+            var item = new DownloadItem { OutputDirectory = folder ?? output, Request = new DownloadRequest
             {
                 Url = server + path, PageUrl = server + path, Title = "ClipDock synthetic test", Quality = quality, Format = format
             } };
@@ -132,10 +132,13 @@ internal static class DownloadSmokeChecks
             // It begins a little before the moment it is joined, at a piece of ten frames, and the last of them is there.
             if (!int.TryParse(recorded, out var live) || live is < 60 or > 120 || live % 10 != 0 || !recording) throw new Exception($"A live stream of 120 frames: {recorded}; said so: {recording}");
             // Stopped halfway, what was recorded is kept.
-            var stopped = Job("/stopped/live.m3u8");
+            // In a folder deep enough that Windows starts no program in its work folder (over 258 characters).
+            var stopped = Job("/stopped/live.m3u8", folder: Directory.CreateDirectory(Path.Combine(output, new string('l', 120), new string('m', 100))).FullName);
             jobs.Remove(stopped);
             var stopping = Enqueue(stopped);
-            await Until(() => stopped.Detail.Contains("00:00:06"));
+            // So deep a folder has no clock of the recording (FFmpeg can't be told where to write it): a few seconds are recorded.
+            await Until(() => stopped.Detail.StartsWith("ライブ配信を録画しています"));
+            await Task.Delay(TimeSpan.FromSeconds(6));
             stopping.Cancel();
             await stopping.Completion.WaitAsync(TimeSpan.FromSeconds(60)).ContinueWith(_ => { });
             var keptFrames = stopped.State == "completed" ? (await ProbeAsync(stopped.FilePath, "stream=nb_read_packets", "csv=p=0", ["-count_packets"])).Trim() : stopped.Detail;
