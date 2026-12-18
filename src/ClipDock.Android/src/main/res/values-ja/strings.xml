@@ -17,4 +17,10 @@
     <string name="error_storage">ファイルを書き込めませんでした。端末の空き容量を確認してください。</string>
     <string name="error_library">保存したファイルの一覧を読み込めませんでした。</string>
     <string name="error_open">このファイルを開けるアプリが見つかりません。</string>
+    <string name="error_login">ログインが必要な動画です。ログインせずに開ける動画だけを保存できます。</string>
+    <string name="error_missing">動画が見つかりません。削除や非公開になっていないか確認してください。</string>
+    <string name="error_region">お住まいの地域では視聴できない動画です。</string>
+    <string name="error_protected">コピー防止（DRM）付きの動画は保存できません。</string>
+    <string name="error_page">このページから動画が見つかりませんでした。動画そのもののリンクをコピーしてください。</string>
+    <string name="error_refused">サイトに拒否されました。時間をおいて再試行してください。</string>
 </resources>

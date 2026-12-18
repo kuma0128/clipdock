@@ -17,4 +17,10 @@
     <string name="error_storage">No se pudo guardar el archivo. Comprueba el espacio libre en el dispositivo.</string>
     <string name="error_library">No se pudieron cargar los archivos guardados.</string>
     <string name="error_open">No hay ninguna aplicación que pueda abrir este archivo.</string>
+    <string name="error_login">Este vídeo requiere iniciar sesión. Solo se pueden guardar vídeos que se abren sin iniciar sesión.</string>
+    <string name="error_missing">No se encontró el vídeo. Comprueba que no se haya eliminado ni hecho privado.</string>
+    <string name="error_region">Este vídeo no está disponible en tu región.</string>
+    <string name="error_protected">Los vídeos con protección anticopia (DRM) no se pueden guardar.</string>
+    <string name="error_page">No se encontró ningún vídeo en esta página. Copia el enlace del propio vídeo.</string>
+    <string name="error_refused">El sitio rechazó la solicitud. Inténtalo más tarde.</string>
 </resources>

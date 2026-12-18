@@ -4,7 +4,7 @@ import Observation
 import UIKit
 
 private enum SaveError: LocalizedError {
-    case single, format, download, storage, engine
+    case single, format, download, storage, engine, login, missing, region, protectedMedia, page, refused
 
     var errorDescription: String? {
         switch self {
@@ -13,6 +13,12 @@ private enum SaveError: LocalizedError {
         case .download: return String(localized: "Couldn’t download the file. Check your connection and make sure the link opens without signing in.")
         case .storage: return String(localized: "Couldn’t save the file. Check the available space on your iPhone.")
         case .engine: return String(localized: "Couldn’t start the downloader. Reinstall ClipDock and try again.")
+        case .login: return String(localized: "This video requires signing in. Only videos that open without signing in can be saved.")
+        case .missing: return String(localized: "The video wasn’t found. Check that it hasn’t been deleted or made private.")
+        case .region: return String(localized: "This video isn’t available in your region.")
+        case .protectedMedia: return String(localized: "Copy-protected (DRM) videos can’t be saved.")
+        case .page: return String(localized: "No video was found on this page. Copy the link of the video itself.")
+        case .refused: return String(localized: "The site refused the request. Try again later.")
         }
     }
 }
@@ -66,6 +72,12 @@ private func fetchMedia(_ link: URL, into folder: URL, task: Task<Void, Never>,
     case nil: return media
     case "single": throw SaveError.single
     case "format": throw SaveError.format
+    case "login": throw SaveError.login
+    case "missing": throw SaveError.missing
+    case "region": throw SaveError.region
+    case "protected": throw SaveError.protectedMedia
+    case "page": throw SaveError.page
+    case "refused": throw SaveError.refused
     default: throw SaveError.download
     }
 }

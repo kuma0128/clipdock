@@ -15,3 +15,9 @@
 "This media format can’t be saved on iPhone." = "This media format can’t be saved on iPhone.";
 "Couldn’t save the file. Check the available space on your iPhone." = "Couldn’t save the file. Check the available space on your iPhone.";
 "Couldn’t start the downloader. Reinstall ClipDock and try again." = "Couldn’t start the downloader. Reinstall ClipDock and try again.";
+"This video requires signing in. Only videos that open without signing in can be saved." = "This video requires signing in. Only videos that open without signing in can be saved.";
+"The video wasn’t found. Check that it hasn’t been deleted or made private." = "The video wasn’t found. Check that it hasn’t been deleted or made private.";
+"This video isn’t available in your region." = "This video isn’t available in your region.";
+"Copy-protected (DRM) videos can’t be saved." = "Copy-protected (DRM) videos can’t be saved.";
+"No video was found on this page. Copy the link of the video itself." = "No video was found on this page. Copy the link of the video itself.";
+"The site refused the request. Try again later." = "The site refused the request. Try again later.";

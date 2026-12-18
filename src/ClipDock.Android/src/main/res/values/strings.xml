@@ -17,4 +17,10 @@
     <string name="error_storage">Couldn’t save the file. Check the available space on your device.</string>
     <string name="error_library">Couldn’t load your saved files.</string>
     <string name="error_open">No app is available to open this file.</string>
+    <string name="error_login">This video requires signing in. Only videos that open without signing in can be saved.</string>
+    <string name="error_missing">The video wasn’t found. Check that it hasn’t been deleted or made private.</string>
+    <string name="error_region">This video isn’t available in your region.</string>
+    <string name="error_protected">Copy-protected (DRM) videos can’t be saved.</string>
+    <string name="error_page">No video was found on this page. Copy the link of the video itself.</string>
+    <string name="error_refused">The site refused the request. Try again later.</string>
 </resources>

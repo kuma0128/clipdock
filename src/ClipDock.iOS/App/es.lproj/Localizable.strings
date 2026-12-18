@@ -15,3 +15,9 @@
 "This media format can’t be saved on iPhone." = "Este formato no se puede guardar en el iPhone.";
 "Couldn’t save the file. Check the available space on your iPhone." = "No se pudo guardar el archivo. Comprueba el espacio libre en el iPhone.";
 "Couldn’t start the downloader. Reinstall ClipDock and try again." = "No se pudo iniciar la descarga. Vuelve a instalar ClipDock e inténtalo de nuevo.";
+"This video requires signing in. Only videos that open without signing in can be saved." = "Este vídeo requiere iniciar sesión. Solo se pueden guardar vídeos que se abren sin iniciar sesión.";
+"The video wasn’t found. Check that it hasn’t been deleted or made private." = "No se encontró el vídeo. Comprueba que no se haya eliminado ni hecho privado.";
+"This video isn’t available in your region." = "Este vídeo no está disponible en tu región.";
+"Copy-protected (DRM) videos can’t be saved." = "Los vídeos con protección anticopia (DRM) no se pueden guardar.";
+"No video was found on this page. Copy the link of the video itself." = "No se encontró ningún vídeo en esta página. Copia el enlace del propio vídeo.";
+"The site refused the request. Try again later." = "El sitio rechazó la solicitud. Inténtalo más tarde.";

@@ -15,3 +15,9 @@
 "This media format can’t be saved on iPhone." = "この配信形式はiPhone版で保存できません。";
 "Couldn’t save the file. Check the available space on your iPhone." = "ファイルを保存できません。iPhoneの空き容量を確認してください。";
 "Couldn’t start the downloader. Reinstall ClipDock and try again." = "保存エンジンを起動できませんでした。アプリを入れ直してください。";
+"This video requires signing in. Only videos that open without signing in can be saved." = "ログインが必要な動画です。ログインせずに開ける動画だけを保存できます。";
+"The video wasn’t found. Check that it hasn’t been deleted or made private." = "動画が見つかりません。削除や非公開になっていないか確認してください。";
+"This video isn’t available in your region." = "お住まいの地域では視聴できない動画です。";
+"Copy-protected (DRM) videos can’t be saved." = "コピー防止（DRM）付きの動画は保存できません。";
+"No video was found on this page. Copy the link of the video itself." = "このページから動画が見つかりませんでした。動画そのもののリンクをコピーしてください。";
+"The site refused the request. Try again later." = "サイトに拒否されました。時間をおいて再試行してください。";

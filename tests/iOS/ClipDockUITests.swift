@@ -63,7 +63,7 @@ final class ClipDockUITests: XCTestCase {
         pasteLink("fragments.mpd")
         XCTAssertTrue(app.buttons["fragments.mp4"].waitForExistence(timeout: 30), app.debugDescription)
         pasteLink("empty")
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "取得できませんでした"))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "動画そのもののリンク"))
             .firstMatch.waitForExistence(timeout: 30))
         app.terminate()
         app.launch()

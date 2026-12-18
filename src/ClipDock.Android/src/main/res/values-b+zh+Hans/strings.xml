@@ -17,4 +17,10 @@
     <string name="error_storage">无法保存文件。请检查设备的剩余空间。</string>
     <string name="error_library">无法加载已保存的文件。</string>
     <string name="error_open">找不到可以打开此文件的应用。</string>
+    <string name="error_login">此视频需要登录。只能保存无需登录即可打开的视频。</string>
+    <string name="error_missing">找不到该视频。请确认它没有被删除或设为私密。</string>
+    <string name="error_region">该视频在你所在的地区无法观看。</string>
+    <string name="error_protected">受版权保护（DRM）的视频无法保存。</string>
+    <string name="error_page">此页面上未找到视频。请复制视频本身的链接。</string>
+    <string name="error_refused">网站拒绝了请求，请稍后再试。</string>
 </resources>

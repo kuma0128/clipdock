@@ -17,6 +17,28 @@ class MediaError(Exception):
     pass
 
 
+# What the site's answer means, the more specific first; the apps explain each in the display language.
+REASONS = (
+    ("protected", (" drm",)),
+    ("region", ("in your country", "in your region", "in your location", "from your location", "geo restrict", "geo-restrict")),
+    ("login", ("sign in to", "sign in if", "--cookies", "login required", "log in", "logged-in", "need to log in", "private video",
+               "members-only", "member only", "registered users", "requires authentication", "http error 401",
+               "age-restricted", "for subscribers", "requires payment")),
+    ("refused", ("http error 403", "http error 429", "too many requests", "ip address is blocked")),
+    ("missing", ("http error 404", "http error 410", ": not found", "video unavailable", "video is unavailable", "has been removed",
+                 "no longer available", "does not exist", "is unavailable", "not available")),
+    ("page", ("unsupported url", "no media found", "does not contain a video", "no video formats found", "no video could be found")),
+)
+
+
+def reason(error):
+    """The kind of failure an engine error tells of, or "download" when it tells none."""
+    text = " " + str(error).lower()
+    if "requested format is not available" in text:
+        return "format"  # The site answered, but only with a kind of stream this device cannot save.
+    return next((kind for kind, phrases in REASONS if any(phrase in text for phrase in phrases)), "download")
+
+
 class QuietLogger:
     # Extractor diagnostics may contain signed URLs or cookies.
     def debug(self, message): pass
@@ -185,7 +207,7 @@ def run(link, directory, progress, *, segmented=False):
         return json.dumps(result)
     except MediaError as error:
         return json.dumps({"error": str(error)})
-    except (DownloadError, RequestError, OSError) as error:
-        # The site answered, but only with a kind of stream this device cannot save.
-        unsupported = "Requested format is not available" in str(error)
-        return json.dumps({"error": "format" if unsupported else "download"})
+    except (DownloadError, RequestError) as error:
+        return json.dumps({"error": reason(error)})
+    except OSError:
+        return '{"error":"download"}'

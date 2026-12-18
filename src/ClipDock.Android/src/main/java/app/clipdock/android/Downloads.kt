@@ -42,6 +42,9 @@ internal fun linkIn(text: String): String? {
     return link
 }
 
+/** The site's answer, said in the display language. */
+internal class Refusal(val text: Int) : Exception()
+
 internal class Downloads(private val app: Application) {
     private val worker = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
@@ -101,6 +104,8 @@ internal class Downloads(private val app: Application) {
                 null
             } catch (_: CancellationException) {
                 null
+            } catch (refusal: Refusal) {
+                refusal.text
             } catch (_: UnsupportedMedia) {
                 R.string.error_format
             } catch (_: IOException) {
@@ -180,6 +185,12 @@ internal class Downloads(private val app: Application) {
         when (media.optString("error")) {
             "" -> Unit
             "format", "single" -> throw UnsupportedMedia()
+            "login" -> throw Refusal(R.string.error_login)
+            "missing" -> throw Refusal(R.string.error_missing)
+            "region" -> throw Refusal(R.string.error_region)
+            "protected" -> throw Refusal(R.string.error_protected)
+            "page" -> throw Refusal(R.string.error_page)
+            "refused" -> throw Refusal(R.string.error_refused)
             else -> throw IllegalArgumentException("Cannot fetch media")
         }
         val names = media.getJSONArray("files")

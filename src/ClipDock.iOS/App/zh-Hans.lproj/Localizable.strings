@@ -15,3 +15,9 @@
 "This media format can’t be saved on iPhone." = "iPhone 版无法保存这种媒体格式。";
 "Couldn’t save the file. Check the available space on your iPhone." = "无法保存文件。请检查 iPhone 的剩余空间。";
 "Couldn’t start the downloader. Reinstall ClipDock and try again." = "无法启动下载组件。请重新安装 ClipDock 后再试。";
+"This video requires signing in. Only videos that open without signing in can be saved." = "此视频需要登录。只能保存无需登录即可打开的视频。";
+"The video wasn’t found. Check that it hasn’t been deleted or made private." = "找不到该视频。请确认它没有被删除或设为私密。";
+"This video isn’t available in your region." = "该视频在你所在的地区无法观看。";
+"Copy-protected (DRM) videos can’t be saved." = "受版权保护（DRM）的视频无法保存。";
+"No video was found on this page. Copy the link of the video itself." = "此页面上未找到视频。请复制视频本身的链接。";
+"The site refused the request. Try again later." = "网站拒绝了请求，请稍后再试。";
