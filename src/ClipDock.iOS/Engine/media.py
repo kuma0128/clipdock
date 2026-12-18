@@ -25,7 +25,7 @@ REASONS = (
     ("login", ("sign in to", "sign in if", "--cookies", "login required", "log in", "logged-in", "need to log in", "private video",
                "members-only", "member only", "registered users", "requires authentication", "http error 401",
                "age-restricted", "for subscribers", "requires payment")),
-    ("refused", ("http error 403", "http error 429", "too many requests", "ip address is blocked")),
+    ("refused", ("http error 403", "http error 429", "too many requests", "ip address is blocked", "try again later", "not available on this app")),
     ("missing", ("http error 404", "http error 410", ": not found", "video unavailable", "video is unavailable", "has been removed",
                  "no longer available", "does not exist", "is unavailable", "not available")),
     ("page", ("unsupported url", "no media found", "does not contain a video", "no video formats found", "no video could be found")),

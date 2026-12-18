@@ -31,7 +31,7 @@ public static partial class DownloadFailure
         ("ログインが必要な動画です。「ログイン」からサイトにサインインし、「この保存にログイン情報を使う」をONにして再試行してください。",
             ["Sign in to", "Sign in if", "--cookies", "login required", "need to log in", "Private video", "members-only", "registered users", "requires authentication", "HTTP Error 401",
                 "age-restricted", "without being logged-in", "for subscribers", "channel's members", "member only", "requires payment", "有料です"]),
-        ("短い間にアクセスが集中したため、サイトに制限されています。時間をおいて再試行してください。", ["HTTP Error 429", "Too Many Requests", "rate-limit", "rate limit"]),
+        ("短い間にアクセスが集中したため、サイトに制限されています。時間をおいて再試行してください。", ["HTTP Error 429", "Too Many Requests", "rate-limit", "rate limit", "try again later"]),
         ("サイトに接続を拒否されました。時間をおいて再試行してください。ログインが必要なサイトなら、「ログイン」からサインインしてください。", ["HTTP Error 403", "IP address is blocked"]),
         ("動画が見つかりません。削除や非公開になっていないか、ブラウザーでページを開いて確認してください。",
             ["HTTP Error 404", "HTTP Error 410", ": Not found", "video is unavailable", "Video unavailable", "has been removed", "no longer available", "been terminated", "does not exist",

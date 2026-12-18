@@ -286,6 +286,8 @@ Check("a failed save says what to do in the display language, above the engine's
         ("サイトに接続を拒否されました。", "ERROR: [generic] a: Unable to download webpage: HTTP Error 403: Forbidden (caused by <HTTPError 403: Forbidden>)", "ERROR: [generic] a: Unable to download webpage: HTTP Error 403: Forbidden"),
         ("サイトに接続を拒否されました。", "ERROR: [TikTok] 1: Your IP address is blocked from accessing this post", "ERROR: [TikTok] 1: Your IP address is blocked from accessing this post"),
         ("短い間にアクセスが集中した", "ERROR: [generic] a: Unable to download webpage: HTTP Error 429: Too Many Requests", "ERROR: [generic] a: Unable to download webpage: HTTP Error 429: Too Many Requests"),
+        // YouTube says so when it limits a computer that asked too often; the video is there.
+        ("短い間にアクセスが集中した", "ERROR: [youtube] a: Video unavailable. This content isn't available, try again later.", "ERROR: [youtube] a: Video unavailable. This content isn't available, try again later."),
         ("このページからの保存には対応していません。", "WARNING: [generic] Falling back on generic information extractor\nERROR: Unsupported URL: https://example.com/", "ERROR: Unsupported URL: https://example.com/"),
         ("サイトに接続できませんでした。", "ERROR: [generic] a: Unable to download webpage: Failed to resolve 'a.example' ([Errno 11001] getaddrinfo failed) (caused by TransportError(\"Failed to resolve\"))", "ERROR: [generic] a: Unable to download webpage: Failed to resolve 'a.example' ([Errno 11001] getaddrinfo failed)"),
         ("動画が見つかりませんでした。写真だけ", "ERROR: [Instagram] a: No video formats found!; please report this issue on  https://github.com/yt-dlp/yt-dlp/issues , filling out the appropriate issue template.", "ERROR: [Instagram] a: No video formats found!"),
