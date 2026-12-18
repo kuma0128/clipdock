@@ -285,6 +285,8 @@ Check("a failed save says what to do in the display language, above the engine's
         ("ログインが必要な動画です。", "ERROR: [vimeo] 1: The web client only works when logged-in. Use --cookies, --cookies-from-browser, --username and --password, --netrc-cmd, or --netrc (vimeo) to provide account credentials.", "ERROR: [vimeo] 1: The web client only works when logged-in."),
         ("サイトに接続を拒否されました。", "ERROR: [generic] a: Unable to download webpage: HTTP Error 403: Forbidden (caused by <HTTPError 403: Forbidden>)", "ERROR: [generic] a: Unable to download webpage: HTTP Error 403: Forbidden"),
         ("サイトに接続を拒否されました。", "ERROR: [TikTok] 1: Your IP address is blocked from accessing this post", "ERROR: [TikTok] 1: Your IP address is blocked from accessing this post"),
+        // YouTube answers so the kind of app the engine passes for, not the video.
+        ("サイトに接続を拒否されました。", "ERROR: [youtube] a: The following content is not available on this app.. Watch on the latest version of YouTube.", "ERROR: [youtube] a: The following content is not available on this app.. Watch on the latest version of YouTube."),
         ("短い間にアクセスが集中した", "ERROR: [generic] a: Unable to download webpage: HTTP Error 429: Too Many Requests", "ERROR: [generic] a: Unable to download webpage: HTTP Error 429: Too Many Requests"),
         // YouTube says so when it limits a computer that asked too often; the video is there.
         ("短い間にアクセスが集中した", "ERROR: [youtube] a: Video unavailable. This content isn't available, try again later.", "ERROR: [youtube] a: Video unavailable. This content isn't available, try again later."),

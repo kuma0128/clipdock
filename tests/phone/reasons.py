@@ -28,6 +28,7 @@ CASES = [
     ("refused", "ERROR: [generic] a: Unable to download webpage: HTTP Error 429: Too Many Requests"),
     # YouTube says so to a device that asked too often; the video is there.
     ("refused", "ERROR: [youtube] a: Video unavailable. This content isn't available, try again later."),
+    ("refused", "ERROR: [youtube] a: The following content is not available on this app.. Watch on the latest version of YouTube."),
     ("page", "ERROR: Unsupported URL: https://example.com/"),
     ("page", "ERROR: [Instagram] a: No video formats found!; please report this issue on  https://github.com/yt-dlp/yt-dlp/issues"),
     ("protected", "ERROR: [a] b: This video is DRM protected"),

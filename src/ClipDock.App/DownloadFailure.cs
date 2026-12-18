@@ -32,7 +32,7 @@ public static partial class DownloadFailure
             ["Sign in to", "Sign in if", "--cookies", "login required", "need to log in", "Private video", "members-only", "registered users", "requires authentication", "HTTP Error 401",
                 "age-restricted", "without being logged-in", "for subscribers", "channel's members", "member only", "requires payment", "有料です"]),
         ("短い間にアクセスが集中したため、サイトに制限されています。時間をおいて再試行してください。", ["HTTP Error 429", "Too Many Requests", "rate-limit", "rate limit", "try again later"]),
-        ("サイトに接続を拒否されました。時間をおいて再試行してください。ログインが必要なサイトなら、「ログイン」からサインインしてください。", ["HTTP Error 403", "IP address is blocked"]),
+        ("サイトに接続を拒否されました。時間をおいて再試行してください。ログインが必要なサイトなら、「ログイン」からサインインしてください。", ["HTTP Error 403", "IP address is blocked", "not available on this app"]),
         ("動画が見つかりません。削除や非公開になっていないか、ブラウザーでページを開いて確認してください。",
             ["HTTP Error 404", "HTTP Error 410", ": Not found", "video is unavailable", "Video unavailable", "has been removed", "no longer available", "been terminated", "does not exist",
                 "recording is not available", "Video not available", "tweet is unavailable", "content isn't available"]),
