@@ -170,7 +170,7 @@ test("robots.txt lets search engines and AI crawlers read the pages and names th
   const robots = readFileSync(join(root, "robots.txt"), "utf8");
   assert.ok(!/^Disallow:\s*\/\s*$/m.test(robots), "a crawler is blocked from the whole site");
   for (const agent of ["*", "GPTBot", "OAI-SearchBot", "ClaudeBot", "PerplexityBot", "Google-Extended"])
-    assert.match(robots, new RegExp(`^User-agent: ${agent.replace("*", "\\*")}$`, "m"), agent);
+    assert.match(robots, new RegExp(`^User-agent: ${agent.replaceAll("*", "\\*")}$`, "m"), agent);
   assert.match(robots, new RegExp(`^Sitemap: ${origin}/sitemap.xml$`, "m"));
 });
 
@@ -178,7 +178,7 @@ test("internal links, assets and #fragments resolve to existing pages and ids", 
   for (const page of pages) {
     const references = [...links(page), ...tags(page.html, "img").map(t => t.src)].filter(Boolean);
     for (const reference of references) {
-      if (/^(https?:)?\/\//.test(reference) && !reference.startsWith(origin)) continue;
+      if (/^(https?:)?\/\//.test(reference) && new URL(reference, origin).origin !== origin) continue;
       const { pathname, fragment } = target(reference.startsWith("#") ? page.url + reference : reference);
       if (pathname.startsWith("/downloads/")) continue;
       assert.ok(!pathname.endsWith(".html"), `${page.path}: link the pretty URL instead of ${reference}`);

@@ -108,7 +108,9 @@ const pageFile = (language, page) => join(root, language.prefix, `${page}.html`)
 const attribute = value => value.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 const decode = html => html.replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&quot;", '"').replaceAll("&#39;", "'")
   .replaceAll("&nbsp;", " ").replaceAll("&amp;", "&");
-const plain = html => decode(html.replace(/<[^>]+>/g, "")).replace(/\s+/g, " ").trim();
+// Tags are taken out until none is left, so that none can appear where two were nested.
+const withoutTags = html => { for (let shorter; (shorter = html.replace(/<[^>]+>/g, "")) !== html;) html = shorter; return html; };
+const plain = html => decode(withoutTags(html)).replace(/\s+/g, " ").trim();
 // Line endings may differ by checkout (CRLF on Windows); only the content matters.
 const same = (a, b) => a !== null && a.replaceAll("\r\n", "\n") === b.replaceAll("\r\n", "\n");
 
