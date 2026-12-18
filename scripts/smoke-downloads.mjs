@@ -36,6 +36,8 @@ ffmpeg(["-i", path.join(fixture, "sample.mp4"), "-i", path.join(fixture, "cover.
 ffmpeg(["-f", "lavfi", "-i", "sine=frequency=330:sample_rate=48000", "-t", "1800", "-c:a", "aac", "-b:a", "64k", path.join(fixture, "long.m4a")]);
 // Forty pieces of half a second, each with its number of frames known, to see that none is missing after a retry.
 ffmpeg(["-f", "lavfi", "-i", "testsrc2=size=320x180:rate=20", "-t", "20", "-c:v", "libx264", "-preset", "ultrafast", "-g", "10", "-keyint_min", "10", "-sc_threshold", "0", "-pix_fmt", "yuv420p", "-hls_time", "0.5", "-hls_list_size", "0", path.join(fixture, "pieces.m3u8")]);
+// Sound for the same twenty seconds, as a stream of its own.
+ffmpeg(["-f", "lavfi", "-i", "sine=frequency=500:sample_rate=48000", "-t", "20", "-c:a", "aac", "-b:a", "64k", "-hls_time", "0.5", "-hls_list_size", "0", "-hls_segment_filename", "sound%d.ts", "sound-all.m3u8"]);
 ffmpeg(["-f", "lavfi", "-i", "testsrc=size=320x180:rate=15", "-f", "lavfi", "-i", "sine=frequency=700:sample_rate=48000", "-t", "3", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-movflags", "+faststart", path.join(fixture, "other.mp4")]);
 for (const name of ["clip1.mp4", "clip2.mp4", "clip3.mp4"]) fs.copyFileSync(path.join(fixture, "sample.mp4"), path.join(fixture, name));
 const page = (title, files) => `<!doctype html><title>${title}</title>${files.map(file => `<video src="${file}"></video>`).join("")}`;
@@ -48,10 +50,15 @@ fs.writeFileSync(path.join(fixture, "partly.html"), page("Two of three", ["clip1
 const liveSince = {};
 // The one that is stopped halfway goes on for twenty seconds.
 const allPieces = fs.readFileSync(path.join(fixture, "pieces.m3u8"), "utf8").match(/#EXTINF:[^\n]*\n[^\n]*\.ts\n/g);
+const allSound = fs.readFileSync(path.join(fixture, "sound-all.m3u8"), "utf8").match(/#EXTINF:[^\n]*\n[^\n]*\.ts\n/g);
 fs.writeFileSync(path.join(fixture, "live.m3u8"), "");
-function livePlaylist(job) {
+fs.writeFileSync(path.join(fixture, "sound.m3u8"), "");
+// Picture and sound as two live streams, as some sites send them.
+fs.writeFileSync(path.join(fixture, "split.m3u8"), '#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="sound",NAME="Sound",DEFAULT=YES,AUTOSELECT=YES,URI="sound.m3u8"\n' +
+  '#EXT-X-STREAM-INF:BANDWIDTH=400000,RESOLUTION=320x180,CODECS="avc1.64000d",AUDIO="sound"\nlive.m3u8\n');
+function livePlaylist(job, pieces = allPieces) {
   liveSince[job] ||= Date.now();
-  const livePieces = allPieces.slice(0, job === "stopped" ? 40 : 12);
+  const livePieces = pieces.slice(0, job === "stopped" || job === "split" ? 40 : 12);
   const there = Math.min(livePieces.length, 4 + Math.floor((Date.now() - liveSince[job]) / 500));
   return "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:1\n#EXT-X-MEDIA-SEQUENCE:0\n" + livePieces.slice(0, there).join("") + (there === livePieces.length ? "#EXT-X-ENDLIST\n" : "");
 }
@@ -68,7 +75,7 @@ const server = http.createServer((req, res) => {
   }
   // "/release/slow-changed" puts another video behind the same address.
   const data = fs.readFileSync(path.join(fixture, job === "slow-changed" && released.has(job) ? "other.mp4" : name));
-  if (name === "live.m3u8") { res.writeHead(200, { "Content-Type": "application/vnd.apple.mpegurl" }); res.end(livePlaylist(job)); return; }
+  if (name === "live.m3u8" || name === "sound.m3u8") { res.writeHead(200, { "Content-Type": "application/vnd.apple.mpegurl" }); res.end(livePlaylist(job, name === "sound.m3u8" ? allSound : allPieces)); return; }
   if (name === "long.m4a" && req.method === "GET") { res.writeHead(200, { "Content-Type": "audio/mp4", "Content-Length": data.length }); res.end(data); return; }
   // All pieces come at once except one, which is refused until the save has failed ("/release" ends that).
   if (job.startsWith("pieces") && name.endsWith(".ts")) {

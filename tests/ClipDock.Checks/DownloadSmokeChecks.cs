@@ -140,7 +140,16 @@ internal static class DownloadSmokeChecks
             await stopping.Completion.WaitAsync(TimeSpan.FromSeconds(60)).ContinueWith(_ => { });
             var keptFrames = stopped.State == "completed" ? (await ProbeAsync(stopped.FilePath, "stream=nb_read_packets", "csv=p=0", ["-count_packets"])).Trim() : stopped.Detail;
             if (!int.TryParse(keptFrames, out var part) || part is < 60 or >= 400) throw new Exception($"A live stream stopped after six seconds: {stopped.State}, {keptFrames} frames");
-            Console.WriteLine("PASS a live stream is recorded to its end and says so, and what was recorded is kept when it is stopped");
+            // Picture and sound recorded apart go into an MP4 that can't be read until it is finished: nothing is promised.
+            var split = Job("/split/split.m3u8");
+            jobs.Remove(split);
+            var splitting = Enqueue(split);
+            await Until(() => split.Detail.Contains("00:00:03"));
+            var promise = split.Detail;
+            splitting.Cancel();
+            await splitting.Completion.WaitAsync(TimeSpan.FromSeconds(60)).ContinueWith(_ => { });
+            if (!promise.StartsWith("ライブ配信を録画しています。  ") || split.State != "cancelled") throw new Exception($"A live stream of separate picture and sound: {promise}; {split.State}");
+            Console.WriteLine("PASS a live stream is recorded to its end and says so, and what was recorded is kept when it is stopped where it can be");
 
             // A segmented video with one piece missing: the others arrive, and the retry must not skip any. The engine's own
             // note of where to resume is wrong most of the time then.
