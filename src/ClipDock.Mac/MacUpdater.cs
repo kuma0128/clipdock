@@ -51,12 +51,13 @@ internal static class MacUpdater
           sleep 0.25
         done
         mount=$(/usr/bin/mktemp -d /tmp/clipdock-update.XXXXXX) || { reopen; exit 1; }
-        # The system is sometimes busy with the image for a moment, such as a virus scanner reading the new file.
+        # The system is sometimes busy with the image for a while, such as a virus scanner reading the new file. Its
+        # SHA-256 was checked when it was downloaded, so hdiutil need not verify it again.
         tries=0
-        until /usr/bin/hdiutil attach -nobrowse -readonly -noautoopen -mountpoint "$mount" "$image" >/dev/null; do
+        until /usr/bin/hdiutil attach -nobrowse -readonly -noautoopen -noverify -mountpoint "$mount" "$image" >/dev/null; do
           tries=$((tries + 1))
-          if [ "$tries" -ge 6 ]; then rmdir "$mount"; rm -f "$0"; echo "could not open the disk image"; reopen; exit 1; fi
-          sleep 2
+          if [ "$tries" -ge 10 ]; then rmdir "$mount"; rm -f "$0"; echo "could not open the disk image"; reopen; exit 1; fi
+          sleep $((tries * 2))
         done
         new="$mount/ClipDock.app"
         found=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$new/Contents/Info.plist" 2>/dev/null)
@@ -72,7 +73,7 @@ internal static class MacUpdater
         else
           echo "the disk image holds $id $found"
         fi
-        /usr/bin/hdiutil detach "$mount" -quiet; rmdir "$mount" 2>/dev/null
+        /usr/bin/hdiutil detach "$mount" -quiet || /usr/bin/hdiutil detach "$mount" -force -quiet; rmdir "$mount" 2>/dev/null
         rm -f "$image" "$0"
         echo "$(date): finished with status $status"
         reopen
