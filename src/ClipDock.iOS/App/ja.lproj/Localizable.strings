@@ -21,3 +21,4 @@
 "Copy-protected (DRM) videos can’t be saved." = "コピー防止（DRM）付きの動画は保存できません。";
 "No video was found on this page. Copy the link of the video itself." = "このページから動画が見つかりませんでした。動画そのもののリンクをコピーしてください。";
 "The site refused the request. Try again later." = "サイトに拒否されました。時間をおいて再試行してください。";
+"Live streams can’t be saved until they end. Try again after the stream is over." = "ライブ配信は、配信が終わるまで保存できません。終了後にもう一度お試しください。";

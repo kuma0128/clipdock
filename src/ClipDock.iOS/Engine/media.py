@@ -20,6 +20,7 @@ class MediaError(Exception):
 # What the site's answer means, the more specific first; the apps explain each in the display language.
 REASONS = (
     ("protected", (" drm",)),
+    ("live", ("live event will begin", "premieres in", "is_upcoming")),
     ("region", ("in your country", "in your region", "in your location", "from your location", "geo restrict", "geo-restrict")),
     ("login", ("sign in to", "sign in if", "--cookies", "login required", "log in", "logged-in", "need to log in", "private video",
                "members-only", "member only", "registered users", "requires authentication", "http error 401",
@@ -132,7 +133,9 @@ def download(link, directory, progress, *, segmented=False):
                 and info.get("extractor_key") in ("Twitter", "Generic")):
             entry = next(iter(info.get("entries") or []), None)
             info = engine.process_ie_result(entry, download=False) if entry else None
-        if not info or info.get("_type", "video") != "video" or info.get("is_live"):
+        if info and info.get("is_live"):
+            raise MediaError("live")
+        if not info or info.get("_type", "video") != "video":
             raise MediaError("single")
         tracks = info.get("requested_formats") or [info]
         if len(tracks) == 1:
@@ -176,7 +179,7 @@ def download(link, directory, progress, *, segmented=False):
                         descriptor["url"] = response.url
                         manifest = response.read().decode("utf-8-sig")
                 if "#EXT-X-ENDLIST" not in {line.strip() for line in manifest.splitlines()}:
-                    raise MediaError("single")
+                    raise MediaError("live")  # Still being streamed.
                 if not HlsFD.can_download(manifest, descriptor):
                     raise MediaError("format")
                 descriptor["hls_media_playlist_data"] = manifest

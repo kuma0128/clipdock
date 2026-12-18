@@ -23,4 +23,5 @@
     <string name="error_protected">受版权保护（DRM）的视频无法保存。</string>
     <string name="error_page">此页面上未找到视频。请复制视频本身的链接。</string>
     <string name="error_refused">网站拒绝了请求，请稍后再试。</string>
+    <string name="error_live">直播结束之前无法保存。请在直播结束后再试。</string>
 </resources>

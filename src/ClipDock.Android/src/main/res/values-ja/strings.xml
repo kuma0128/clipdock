@@ -23,4 +23,5 @@
     <string name="error_protected">コピー防止（DRM）付きの動画は保存できません。</string>
     <string name="error_page">このページから動画が見つかりませんでした。動画そのもののリンクをコピーしてください。</string>
     <string name="error_refused">サイトに拒否されました。時間をおいて再試行してください。</string>
+    <string name="error_live">ライブ配信は、配信が終わるまで保存できません。終了後にもう一度お試しください。</string>
 </resources>

@@ -21,3 +21,4 @@
 "Copy-protected (DRM) videos can’t be saved." = "Copy-protected (DRM) videos can’t be saved.";
 "No video was found on this page. Copy the link of the video itself." = "No video was found on this page. Copy the link of the video itself.";
 "The site refused the request. Try again later." = "The site refused the request. Try again later.";
+"Live streams can’t be saved until they end. Try again after the stream is over." = "Live streams can’t be saved until they end. Try again after the stream is over.";

@@ -133,7 +133,7 @@ class PasteDownloadTest {
         }
         val ids = library.saved().map { it.uri }
         paste("$origin/live.m3u8")
-        assertTrue(device.wait(Until.hasObject(By.text(context.getString(R.string.error_format))), 30000))
+        assertTrue(device.wait(Until.hasObject(By.text(context.getString(R.string.error_live))), 30000))
         paste("$origin/empty")
         assertTrue(device.wait(Until.hasObject(By.text(context.getString(R.string.error_page))), 30000))
         assertEquals(ids, library.saved().map { it.uri })

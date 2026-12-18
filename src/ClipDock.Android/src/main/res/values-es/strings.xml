@@ -23,4 +23,5 @@
     <string name="error_protected">Los vídeos con protección anticopia (DRM) no se pueden guardar.</string>
     <string name="error_page">No se encontró ningún vídeo en esta página. Copia el enlace del propio vídeo.</string>
     <string name="error_refused">El sitio rechazó la solicitud. Inténtalo más tarde.</string>
+    <string name="error_live">Las emisiones en directo no se pueden guardar hasta que terminan. Vuelve a intentarlo cuando acaben.</string>
 </resources>
