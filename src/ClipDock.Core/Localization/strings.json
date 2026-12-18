@@ -1019,6 +1019,11 @@
     "正在录制直播。取消后会保存已录制的部分。",
     "Grabando una emisión en directo. Si cancelas, se guarda lo grabado hasta ese momento."
   ],
+  "ライブ配信を録画しています。": [
+    "Recording a live stream.",
+    "正在录制直播。",
+    "Grabando una emisión en directo."
+  ],
   "録画した分を保存しています…": [
     "Saving what was recorded…",
     "正在保存已录制的部分…",

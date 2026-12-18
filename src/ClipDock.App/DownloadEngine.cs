@@ -36,6 +36,7 @@ public static partial class DownloadEngine
     private static partial Regex GaveUpPattern();
 
     private const string LiveNote = "ライブ配信を録画しています。キャンセルすると、それまでの分を保存します。";
+    private const string RecordingNote = "ライブ配信を録画しています。";
 
     public static async Task RunAsync(DownloadItem item, string tools, Action<Action> dispatch, CancellationToken ct,
         Func<DownloadRequest, CancellationToken, Task<SessionCookieFile?>>? sessionProvider = null)
@@ -145,7 +146,7 @@ public static partial class DownloadEngine
             work.EngineStarted(process);
             var source = default(JsonElement);
             string?[] tracks = [];
-            var live = false;
+            var (live, keepable) = (false, false);
             // The file the engine is writing, as it will be named.
             var named = "";
             var conversion = Path.Combine(work.Location, DownloadPlan.ConversionFile);
@@ -192,10 +193,12 @@ public static partial class DownloadEngine
                     }
                     else if (line.StartsWith("CLIPDOCK_SOURCE ", StringComparison.Ordinal))
                     {
-                        (source, live) = (default, false);
+                        (source, live, keepable) = (default, false, false);
                         source = JsonSerializer.Deserialize<JsonElement>(line[16..]);
                         live = source.ValueKind == JsonValueKind.Object && source.TryGetProperty("is_live", out var now) && now.ValueKind == JsonValueKind.True;
-                        if (live) dispatch(() => item.Detail = position + ClipDock.Core.Localization.Text(LiveNote));
+                        keepable = live && Keepable(source);
+                        var note = keepable ? LiveNote : RecordingNote;
+                        if (live) dispatch(() => item.Detail = position + ClipDock.Core.Localization.Text(note));
                     }
                     else if (line.StartsWith("CLIPDOCK_ADDRESSES ", StringComparison.Ordinal))
                     {
@@ -259,8 +262,8 @@ public static partial class DownloadEngine
                         var text = length <= 0 ? ClipDock.Core.Localization.Text("結合・変換を処理中です。完了までお待ちください…") + "  " + Clock(done.Seconds) : $"{Math.Min(done.Seconds / length * 100, 100):0}%" +
                             (done.Speed > 0 && done.Seconds < length ? ClipDock.Core.Localization.Format($"  ·  残り約 {Clock((length - done.Seconds) / done.Speed)}") : "");
                         var position = progressTracker.Entries > 1 ? $"{progressTracker.Entry}/{progressTracker.Entries}  ·  " : "";
-                        var recording = live;
-                        dispatch(() => { if (item.State == "converting") item.Detail = position + text; else if (recording) item.Detail = position + ClipDock.Core.Localization.Text(LiveNote) + "  " + Clock(done.Seconds); });
+                        var (recording, note) = (live, keepable ? LiveNote : RecordingNote);
+                        dispatch(() => { if (item.State == "converting") item.Detail = position + text; else if (recording) item.Detail = position + ClipDock.Core.Localization.Text(note) + "  " + Clock(done.Seconds); });
                     }
                 }
             }
@@ -296,9 +299,15 @@ public static partial class DownloadEngine
             ended.Cancel();
             await watch;
             // Someone who stops a recording wants what was recorded. The engine writes a live stream as it comes.
-            if (ct.IsCancellationRequested && live && named.Length > 0 && await KeepRecordingAsync(work, named)) return 0;
+            if (ct.IsCancellationRequested && keepable && named.Length > 0 && await KeepRecordingAsync(work, named)) return 0;
             return process.ExitCode;
         }
+
+        // One stream is written as MPEG-TS, FLV or the bytes as they come, which can be read up to where it stopped. Two
+        // streams together, or DASH, go into an MP4 whose index is only written at the end.
+        static bool Keepable(JsonElement source) =>
+            source.TryGetProperty("protocol", out var value) && value.ValueKind == JsonValueKind.String && value.GetString() is { Length: > 0 } protocol &&
+            !protocol.Contains('+') && !protocol.Contains("dash", StringComparison.OrdinalIgnoreCase) && protocol is not ("ism" or "f4m");
 
         async Task<bool> KeepRecordingAsync(WorkFolder work, string name)
         {
@@ -309,7 +318,7 @@ public static partial class DownloadEngine
             string[] how = item.Request.Format == "mp3" ? ["-vn", "-c:a", "libmp3lame", "-q:a", "0"] : ["-map", "0:V?", "-map", "0:a?", "-c", "copy", "-movflags", "+faststart"];
             var start = new ProcessStartInfo(Path.Combine(tools, AppPaths.Executable("ffmpeg")))
             { UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true };
-            foreach (var argument in (string[])["-v", "error", "-nostdin", "-y", "-i", part, .. how, target]) start.ArgumentList.Add(argument);
+            foreach (var argument in (string[])["-v", "error", "-nostdin", "-y", "-protocol_whitelist", "file", "-i", part, .. how, target]) start.ArgumentList.Add(argument);
             using var ffmpeg = new Process { StartInfo = start };
             try { ffmpeg.Start(); } catch (System.ComponentModel.Win32Exception) { return false; }
             EngineJob.Add(ffmpeg);
