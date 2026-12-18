@@ -306,11 +306,11 @@ public static partial class DownloadEngine
             return process.ExitCode;
         }
 
-        // One stream is written as MPEG-TS, FLV or the bytes as they come, which can be read up to where it stopped. Two
-        // streams together, or DASH, go into an MP4 whose index is only written at the end.
+        // One stream over HLS is written as MPEG-TS, over RTMP as FLV, over HTTP as the bytes as they come: each can be read
+        // up to where it stopped. Two streams together, DASH, RTSP and the like go into an MP4 whose index comes at the end.
         static bool Keepable(JsonElement source) =>
-            source.TryGetProperty("protocol", out var value) && value.ValueKind == JsonValueKind.String && value.GetString() is { Length: > 0 } protocol &&
-            !protocol.Contains('+') && !protocol.Contains("dash", StringComparison.OrdinalIgnoreCase) && protocol is not ("ism" or "f4m");
+            source.TryGetProperty("protocol", out var value) && value.ValueKind == JsonValueKind.String && value.GetString() is { } protocol &&
+            (protocol is "m3u8" or "m3u8_native" or "http" or "https" or "websocket_frag" || protocol.StartsWith("rtmp", StringComparison.Ordinal));
 
         async Task<bool> KeepRecordingAsync(WorkFolder work, string name, double recorded)
         {
@@ -324,8 +324,9 @@ public static partial class DownloadEngine
             var target = Path.Combine(work.Location, Path.GetFileNameWithoutExtension(name) + (item.Request.Format == "mp3" ? ".mp3" : ".mp4"));
             string[] how = item.Request.Format == "mp3" ? ["-vn", "-c:a", "libmp3lame", "-q:a", "0"] : ["-map", "0:V?", "-map", "0:a?", "-c", "copy", "-movflags", "+faststart"];
             var start = new ProcessStartInfo(Path.Combine(tools, AppPaths.Executable("ffmpeg")))
-            { UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = work.Location };
-            foreach (var argument in (string[])["-v", "error", "-nostdin", "-y", "-progress", DownloadPlan.ConversionFile, "-protocol_whitelist", "file", "-i", part, .. how, target])
+            { UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true };
+            // Every path whole: Windows starts no program in a folder whose path is longer than 258 characters.
+            foreach (var argument in (string[])["-v", "error", "-nostdin", "-y", "-progress", progress, "-protocol_whitelist", "file", "-i", part, .. how, target])
                 start.ArgumentList.Add(argument);
             using var ffmpeg = new Process { StartInfo = start };
             try { ffmpeg.Start(); } catch (System.ComponentModel.Win32Exception) { return false; }
