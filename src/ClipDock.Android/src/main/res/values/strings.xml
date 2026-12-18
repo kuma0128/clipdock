@@ -24,4 +24,5 @@
     <string name="error_page">No video was found on this page. Copy the link of the video itself.</string>
     <string name="error_refused">The site refused the request. Try again later.</string>
     <string name="error_live">Live streams can’t be saved until they end. Try again after the stream is over.</string>
+    <string name="error_offline">The channel isn’t live right now. To save a past stream, copy the link of that video.</string>
 </resources>

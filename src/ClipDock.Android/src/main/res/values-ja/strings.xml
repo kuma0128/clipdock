@@ -24,4 +24,5 @@
     <string name="error_page">このページから動画が見つかりませんでした。動画そのもののリンクをコピーしてください。</string>
     <string name="error_refused">サイトに拒否されました。時間をおいて再試行してください。</string>
     <string name="error_live">ライブ配信は、配信が終わるまで保存できません。終了後にもう一度お試しください。</string>
+    <string name="error_offline">このチャンネルはいま配信していません。過去の配信を保存するには、その動画のリンクをコピーしてください。</string>
 </resources>

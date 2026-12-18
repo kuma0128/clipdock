@@ -22,3 +22,4 @@
 "No video was found on this page. Copy the link of the video itself." = "このページから動画が見つかりませんでした。動画そのもののリンクをコピーしてください。";
 "The site refused the request. Try again later." = "サイトに拒否されました。時間をおいて再試行してください。";
 "Live streams can’t be saved until they end. Try again after the stream is over." = "ライブ配信は、配信が終わるまで保存できません。終了後にもう一度お試しください。";
+"The channel isn’t live right now. To save a past stream, copy the link of that video." = "このチャンネルはいま配信していません。過去の配信を保存するには、その動画のリンクをコピーしてください。";

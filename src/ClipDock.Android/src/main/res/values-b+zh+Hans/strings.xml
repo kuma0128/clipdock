@@ -24,4 +24,5 @@
     <string name="error_page">此页面上未找到视频。请复制视频本身的链接。</string>
     <string name="error_refused">网站拒绝了请求，请稍后再试。</string>
     <string name="error_live">直播结束之前无法保存。请在直播结束后再试。</string>
+    <string name="error_offline">该频道当前没有直播。要保存过去的直播，请复制该视频的链接。</string>
 </resources>

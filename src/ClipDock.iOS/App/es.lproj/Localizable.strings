@@ -22,3 +22,4 @@
 "No video was found on this page. Copy the link of the video itself." = "No se encontró ningún vídeo en esta página. Copia el enlace del propio vídeo.";
 "The site refused the request. Try again later." = "El sitio rechazó la solicitud. Inténtalo más tarde.";
 "Live streams can’t be saved until they end. Try again after the stream is over." = "Las emisiones en directo no se pueden guardar hasta que terminan. Vuelve a intentarlo cuando acaben.";
+"The channel isn’t live right now. To save a past stream, copy the link of that video." = "El canal no está emitiendo en directo ahora. Para guardar una emisión anterior, copia el enlace de ese vídeo.";

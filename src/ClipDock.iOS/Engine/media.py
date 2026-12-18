@@ -21,6 +21,7 @@ class MediaError(Exception):
 REASONS = (
     ("protected", (" drm",)),
     ("live", ("live event will begin", "premieres in", "is_upcoming")),
+    ("offline", ("not currently live",)),
     ("region", ("in your country", "in your region", "in your location", "from your location", "geo restrict", "geo-restrict")),
     ("login", ("sign in to", "sign in if", "--cookies", "login required", "log in", "logged-in", "need to log in", "private video",
                "members-only", "member only", "registered users", "requires authentication", "http error 401",

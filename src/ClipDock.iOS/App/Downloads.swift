@@ -4,7 +4,7 @@ import Observation
 import UIKit
 
 private enum SaveError: LocalizedError {
-    case single, format, download, storage, engine, live, login, missing, region, protectedMedia, page, refused
+    case single, format, download, storage, engine, live, offline, login, missing, region, protectedMedia, page, refused
 
     var errorDescription: String? {
         switch self {
@@ -14,6 +14,7 @@ private enum SaveError: LocalizedError {
         case .storage: return String(localized: "Couldn’t save the file. Check the available space on your iPhone.")
         case .engine: return String(localized: "Couldn’t start the downloader. Reinstall ClipDock and try again.")
         case .live: return String(localized: "Live streams can’t be saved until they end. Try again after the stream is over.")
+        case .offline: return String(localized: "The channel isn’t live right now. To save a past stream, copy the link of that video.")
         case .login: return String(localized: "This video requires signing in. Only videos that open without signing in can be saved.")
         case .missing: return String(localized: "The video wasn’t found. Check that it hasn’t been deleted or made private.")
         case .region: return String(localized: "This video isn’t available in your region.")
@@ -74,6 +75,7 @@ private func fetchMedia(_ link: URL, into folder: URL, task: Task<Void, Never>,
     case "single": throw SaveError.single
     case "format": throw SaveError.format
     case "live": throw SaveError.live
+    case "offline": throw SaveError.offline
     case "login": throw SaveError.login
     case "missing": throw SaveError.missing
     case "region": throw SaveError.region

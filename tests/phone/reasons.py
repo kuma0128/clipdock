@@ -34,10 +34,11 @@ CASES = [
     ("protected", "ERROR: [a] b: This video is DRM protected"),
     ("live", "ERROR: [youtube] a: This live event will begin in 3 hours."),
     ("live", "ERROR: [youtube] a: Premieres in 2 hours"),
+    ("offline", "ERROR: [twitch:stream] a: The channel is not currently live"),
+    ("offline", "ERROR: [youtube:tab] UCx: The channel is not currently live"),
     ("format", "ERROR: [generic] a: Requested format is not available. Use --list-formats for a list of available formats"),
     # Nothing on the phones says more than to check the connection and the link.
     ("download", "ERROR: [generic] a: Unable to download webpage: Failed to resolve 'a.example' ([Errno 11001] getaddrinfo failed)"),
-    ("download", "ERROR: [twitch:stream] a: The channel is not currently live"),
     ("download", "ERROR: [generic] a: Unable to download webpage: [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: certificate has expired"),
     ("download", "ERROR: [a] b: An extractor error has occurred. (caused by KeyError('data')); please report this issue on  https://github.com/yt-dlp/yt-dlp/issues"),
     ("download", "ERROR: [a] b: Unable to download JSON metadata: HTTP Error 400: Bad Request"),

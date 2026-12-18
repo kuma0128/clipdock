@@ -186,6 +186,7 @@ internal class Downloads(private val app: Application) {
             "" -> Unit
             "format", "single" -> throw UnsupportedMedia()
             "live" -> throw Refusal(R.string.error_live)
+            "offline" -> throw Refusal(R.string.error_offline)
             "login" -> throw Refusal(R.string.error_login)
             "missing" -> throw Refusal(R.string.error_missing)
             "region" -> throw Refusal(R.string.error_region)
