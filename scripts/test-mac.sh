@@ -31,11 +31,12 @@ file "$binary" | grep -q "$machine"
 pass "bundle version $version, icon, licenses and $machine executable"
 
 (cd "$release" && shasum -a 256 -c "$image.sha256" >/dev/null)
-# The system is sometimes busy with a new image for a moment ("Resource temporarily unavailable").
-for try in 1 2 3 4 5 6; do
-  hdiutil attach -nobrowse -readonly -mountpoint "$work/volume" "$release/$image" >/dev/null && break
-  [ "$try" -lt 6 ] || exit 1
-  sleep 5
+# The system is sometimes busy with a new image for a while ("Resource temporarily unavailable"). Its checksum was
+# checked above, so the image is not verified again on the way in.
+for try in 1 2 3 4 5 6 7 8 9 10; do
+  hdiutil attach -nobrowse -readonly -noverify -noautofsck -mountpoint "$work/volume" "$release/$image" >/dev/null && break
+  if [ "$try" -eq 10 ]; then hdiutil info; exit 1; fi
+  sleep $((try * 3))
 done
 [ -x "$work/volume/ClipDock.app/Contents/MacOS/ClipDock" ] && [ -L "$work/volume/Applications" ]
 codesign --verify --deep --strict "$work/volume/ClipDock.app"
