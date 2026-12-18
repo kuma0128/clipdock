@@ -134,58 +134,63 @@
               </StackPanel>
             </Button>
           </Grid>
-          <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
-            <ItemsControl x:Name="JobList" Focusable="False">
-              <ItemsControl.ItemTemplate>
-                <DataTemplate>
-                  <Border x:Name="Row" Background="Transparent" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="20,14,16,14">
-                    <Grid>
-                      <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                      <Border x:Name="Tile" Width="40" Height="40" CornerRadius="8" Background="{DynamicResource AccentSoft}" VerticalAlignment="Top">
-                        <Viewbox Width="20" Height="20"><Path x:Name="Kind" Style="{StaticResource Icon}" Data="{StaticResource IconVideo}" Stroke="{DynamicResource Accent}" /></Viewbox>
-                      </Border>
-                      <StackPanel Grid.Column="1" Margin="14,0,16,0" VerticalAlignment="Center">
-                        <TextBlock Text="{Binding Title}" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}" />
-                        <TextBlock Text="{Binding Meta}" FontSize="12" Foreground="{DynamicResource Muted}" Margin="0,3,0,0" TextTrimming="CharacterEllipsis" />
-                        <StackPanel Visibility="{Binding CanCancel, Converter={StaticResource BoolVisibility}}" Margin="0,10,0,0">
-                          <ProgressBar Value="{Binding Percent, Mode=OneWay}" />
-                          <StackPanel Orientation="Horizontal" Margin="0,7,0,0">
-                            <TextBlock Text="{Binding StateLabel}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Accent}" />
-                            <TextBlock Text="{Binding Detail}" FontSize="12" Foreground="{DynamicResource Muted}" Margin="10,0,0,0" TextTrimming="CharacterEllipsis" />
-                          </StackPanel>
-                        </StackPanel>
-                        <StackPanel Visibility="{Binding CanRetry, Converter={StaticResource BoolVisibility}}" Margin="0,8,0,0">
-                          <TextBlock x:Name="ProblemLabel" Text="{Binding StateLabel}" FontSize="12" FontWeight="SemiBold" />
-                          <TextBlock Text="{Binding Detail}" Style="{StaticResource Caption}" MaxHeight="72" Margin="0,2,0,0" ToolTip="{Binding Detail}" />
+          <!-- Only the rows in view are built: a long history otherwise slows every resize. -->
+          <ItemsControl x:Name="JobList" Grid.Row="1" Focusable="False" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" VirtualizingPanel.ScrollUnit="Pixel">
+            <ItemsControl.Template>
+              <ControlTemplate TargetType="ItemsControl">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False" CanContentScroll="True"><ItemsPresenter /></ScrollViewer>
+              </ControlTemplate>
+            </ItemsControl.Template>
+            <ItemsControl.ItemsPanel><ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <Border x:Name="Row" Background="Transparent" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="20,14,16,14">
+                  <Grid>
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                    <Border x:Name="Tile" Width="40" Height="40" CornerRadius="8" Background="{DynamicResource AccentSoft}" VerticalAlignment="Top">
+                      <Viewbox Width="20" Height="20"><Path x:Name="Kind" Style="{StaticResource Icon}" Data="{StaticResource IconVideo}" Stroke="{DynamicResource Accent}" /></Viewbox>
+                    </Border>
+                    <StackPanel Grid.Column="1" Margin="14,0,16,0" VerticalAlignment="Center">
+                      <TextBlock Text="{Binding Title}" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}" />
+                      <TextBlock Text="{Binding Meta}" FontSize="12" Foreground="{DynamicResource Muted}" Margin="0,3,0,0" TextTrimming="CharacterEllipsis" />
+                      <StackPanel Visibility="{Binding CanCancel, Converter={StaticResource BoolVisibility}}" Margin="0,10,0,0">
+                        <ProgressBar Value="{Binding Percent, Mode=OneWay}" />
+                        <StackPanel Orientation="Horizontal" Margin="0,7,0,0">
+                          <TextBlock Text="{Binding StateLabel}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Accent}" />
+                          <TextBlock Text="{Binding Detail}" FontSize="12" Foreground="{DynamicResource Muted}" Margin="10,0,0,0" TextTrimming="CharacterEllipsis" />
                         </StackPanel>
                       </StackPanel>
-                      <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                        <Button Style="{StaticResource RowButton}" Content="{DynamicResource L3AA692FCAAE417D4}" Click="OpenFile_Click" AutomationProperties.HelpText="{Binding Title}" Visibility="{Binding IsCompleted, Converter={StaticResource BoolVisibility}}" />
-                        <Button Style="{StaticResource RowButton}" Content="{DynamicResource L828D4CEC1F3C370D}" Click="ShowFile_Click" AutomationProperties.HelpText="{Binding Title}" Visibility="{Binding IsCompleted, Converter={StaticResource BoolVisibility}}" />
-                        <Button Style="{StaticResource RowButton}" Content="{DynamicResource LBCA84EA5C65FEE0E}" Click="Cancel_Click" AutomationProperties.HelpText="{Binding Title}" Visibility="{Binding CanCancel, Converter={StaticResource BoolVisibility}}" />
-                        <Button Style="{StaticResource RowButton}" Content="{DynamicResource LFB6CC190949DA044}" Click="Retry_Click" AutomationProperties.HelpText="{Binding Title}" Visibility="{Binding CanRetry, Converter={StaticResource BoolVisibility}}" ToolTip="{DynamicResource L0C61D76B28E56214}" />
-                        <Button Style="{StaticResource RowButton}" Content="{DynamicResource LD4CC6DB156473F80}" Click="OpenPage_Click" AutomationProperties.HelpText="{Binding Title}" Visibility="{Binding CanRetry, Converter={StaticResource BoolVisibility}}" ToolTip="{DynamicResource L9036793549DFECC8}" />
-                        <Button Style="{StaticResource IconButton}" Margin="4,0,0,0" Click="Remove_Click" AutomationProperties.HelpText="{Binding Title}" Visibility="{Binding CanRemove, Converter={StaticResource BoolVisibility}}" ToolTip="{DynamicResource L08AF4BF2DB0C1D2A}" AutomationProperties.Name="{DynamicResource L08AF4BF2DB0C1D2A}">
-                          <Viewbox Width="16" Height="16"><Path Style="{StaticResource Icon}" Data="{StaticResource IconClose}" /></Viewbox>
-                        </Button>
+                      <StackPanel Visibility="{Binding CanRetry, Converter={StaticResource BoolVisibility}}" Margin="0,8,0,0">
+                        <TextBlock x:Name="ProblemLabel" Text="{Binding StateLabel}" FontSize="12" FontWeight="SemiBold" />
+                        <TextBlock Text="{Binding Detail}" Style="{StaticResource Caption}" MaxHeight="72" Margin="0,2,0,0" ToolTip="{Binding Detail}" />
                       </StackPanel>
-                    </Grid>
-                  </Border>
-                  <DataTemplate.Triggers>
-                    <DataTrigger Binding="{Binding IsAudio}" Value="True"><Setter TargetName="Kind" Property="Data" Value="{StaticResource IconAudio}" /></DataTrigger>
-                    <DataTrigger Binding="{Binding CanRetry}" Value="True">
-                      <Setter TargetName="Tile" Property="Background" Value="{DynamicResource Track}" /><Setter TargetName="Kind" Property="Stroke" Value="{DynamicResource Muted}" />
-                    </DataTrigger>
-                    <DataTrigger Binding="{Binding IsFailed}" Value="True">
-                      <Setter TargetName="Tile" Property="Background" Value="{DynamicResource DangerSoft}" /><Setter TargetName="Kind" Property="Stroke" Value="{DynamicResource Danger}" />
-                      <Setter TargetName="ProblemLabel" Property="Foreground" Value="{DynamicResource Danger}" />
-                    </DataTrigger>
-                    <Trigger SourceName="Row" Property="IsMouseOver" Value="True"><Setter TargetName="Row" Property="Background" Value="{DynamicResource RowHover}" /></Trigger>
-                  </DataTemplate.Triggers>
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
-          </ScrollViewer>
+                    </StackPanel>
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                      <Button Style="{StaticResource RowButton}" Content="{DynamicResource L3AA692FCAAE417D4}" Click="OpenFile_Click" AutomationProperties.HelpText="{Binding Title}" Visibility="{Binding IsCompleted, Converter={StaticResource BoolVisibility}}" />
+                      <Button Style="{StaticResource RowButton}" Content="{DynamicResource L828D4CEC1F3C370D}" Click="ShowFile_Click" AutomationProperties.HelpText="{Binding Title}" Visibility="{Binding IsCompleted, Converter={StaticResource BoolVisibility}}" />
+                      <Button Style="{StaticResource RowButton}" Content="{DynamicResource LBCA84EA5C65FEE0E}" Click="Cancel_Click" AutomationProperties.HelpText="{Binding Title}" Visibility="{Binding CanCancel, Converter={StaticResource BoolVisibility}}" />
+                      <Button Style="{StaticResource RowButton}" Content="{DynamicResource LFB6CC190949DA044}" Click="Retry_Click" AutomationProperties.HelpText="{Binding Title}" Visibility="{Binding CanRetry, Converter={StaticResource BoolVisibility}}" ToolTip="{DynamicResource L0C61D76B28E56214}" />
+                      <Button Style="{StaticResource RowButton}" Content="{DynamicResource LD4CC6DB156473F80}" Click="OpenPage_Click" AutomationProperties.HelpText="{Binding Title}" Visibility="{Binding CanRetry, Converter={StaticResource BoolVisibility}}" ToolTip="{DynamicResource L9036793549DFECC8}" />
+                      <Button Style="{StaticResource IconButton}" Margin="4,0,0,0" Click="Remove_Click" AutomationProperties.HelpText="{Binding Title}" Visibility="{Binding CanRemove, Converter={StaticResource BoolVisibility}}" ToolTip="{DynamicResource L08AF4BF2DB0C1D2A}" AutomationProperties.Name="{DynamicResource L08AF4BF2DB0C1D2A}">
+                        <Viewbox Width="16" Height="16"><Path Style="{StaticResource Icon}" Data="{StaticResource IconClose}" /></Viewbox>
+                      </Button>
+                    </StackPanel>
+                  </Grid>
+                </Border>
+                <DataTemplate.Triggers>
+                  <DataTrigger Binding="{Binding IsAudio}" Value="True"><Setter TargetName="Kind" Property="Data" Value="{StaticResource IconAudio}" /></DataTrigger>
+                  <DataTrigger Binding="{Binding CanRetry}" Value="True">
+                    <Setter TargetName="Tile" Property="Background" Value="{DynamicResource Track}" /><Setter TargetName="Kind" Property="Stroke" Value="{DynamicResource Muted}" />
+                  </DataTrigger>
+                  <DataTrigger Binding="{Binding IsFailed}" Value="True">
+                    <Setter TargetName="Tile" Property="Background" Value="{DynamicResource DangerSoft}" /><Setter TargetName="Kind" Property="Stroke" Value="{DynamicResource Danger}" />
+                    <Setter TargetName="ProblemLabel" Property="Foreground" Value="{DynamicResource Danger}" />
+                  </DataTrigger>
+                  <Trigger SourceName="Row" Property="IsMouseOver" Value="True"><Setter TargetName="Row" Property="Background" Value="{DynamicResource RowHover}" /></Trigger>
+                </DataTemplate.Triggers>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
           <StackPanel x:Name="EmptyState" Grid.Row="1" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="24,8,24,24">
             <Border Width="52" Height="52" CornerRadius="26" Background="{DynamicResource AccentSoft}" HorizontalAlignment="Center">
               <Viewbox Width="24" Height="24"><Path Style="{StaticResource Icon}" Data="{StaticResource IconDownload}" Stroke="{DynamicResource Accent}" /></Viewbox>
