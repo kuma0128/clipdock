@@ -147,6 +147,8 @@ public static partial class DownloadEngine
             var source = default(JsonElement);
             string?[] tracks = [];
             var (live, keepable) = (false, false);
+            // Seconds of a live stream recorded so far.
+            var recorded = 0.0;
             // The file the engine is writing, as it will be named.
             var named = "";
             var conversion = Path.Combine(work.Location, DownloadPlan.ConversionFile);
@@ -263,6 +265,7 @@ public static partial class DownloadEngine
                             (done.Speed > 0 && done.Seconds < length ? ClipDock.Core.Localization.Format($"  ·  残り約 {Clock((length - done.Seconds) / done.Speed)}") : "");
                         var position = progressTracker.Entries > 1 ? $"{progressTracker.Entry}/{progressTracker.Entries}  ·  " : "";
                         var (recording, note) = (live, keepable ? LiveNote : RecordingNote);
+                        if (live) recorded = done.Seconds;
                         dispatch(() => { if (item.State == "converting") item.Detail = position + text; else if (recording) item.Detail = position + ClipDock.Core.Localization.Text(note) + "  " + Clock(done.Seconds); });
                     }
                 }
@@ -299,7 +302,7 @@ public static partial class DownloadEngine
             ended.Cancel();
             await watch;
             // Someone who stops a recording wants what was recorded. The engine writes a live stream as it comes.
-            if (ct.IsCancellationRequested && keepable && named.Length > 0 && await KeepRecordingAsync(work, named)) return 0;
+            if (ct.IsCancellationRequested && keepable && named.Length > 0 && await KeepRecordingAsync(work, named, recorded)) return 0;
             return process.ExitCode;
         }
 
@@ -309,23 +312,35 @@ public static partial class DownloadEngine
             source.TryGetProperty("protocol", out var value) && value.ValueKind == JsonValueKind.String && value.GetString() is { Length: > 0 } protocol &&
             !protocol.Contains('+') && !protocol.Contains("dash", StringComparison.OrdinalIgnoreCase) && protocol is not ("ism" or "f4m");
 
-        async Task<bool> KeepRecordingAsync(WorkFolder work, string name)
+        async Task<bool> KeepRecordingAsync(WorkFolder work, string name, double recorded)
         {
             var part = Path.Combine(work.Location, name + ".part");
             if (!File.Exists(part)) return false;
-            dispatch(() => item.Detail = ClipDock.Core.Localization.Text("録画した分を保存しています…"));
+            var saying = ClipDock.Core.Localization.Text("録画した分を保存しています…");
+            dispatch(() => item.Detail = saying);
+            // Hours of sound made into an MP3 take a minute or two; how far it is comes from FFmpeg, as for a conversion.
+            var progress = Path.Combine(work.Location, DownloadPlan.ConversionFile);
+            try { File.Delete(progress); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
             var target = Path.Combine(work.Location, Path.GetFileNameWithoutExtension(name) + (item.Request.Format == "mp3" ? ".mp3" : ".mp4"));
             string[] how = item.Request.Format == "mp3" ? ["-vn", "-c:a", "libmp3lame", "-q:a", "0"] : ["-map", "0:V?", "-map", "0:a?", "-c", "copy", "-movflags", "+faststart"];
             var start = new ProcessStartInfo(Path.Combine(tools, AppPaths.Executable("ffmpeg")))
-            { UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true };
-            foreach (var argument in (string[])["-v", "error", "-nostdin", "-y", "-protocol_whitelist", "file", "-i", part, .. how, target]) start.ArgumentList.Add(argument);
+            { UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = work.Location };
+            foreach (var argument in (string[])["-v", "error", "-nostdin", "-y", "-progress", DownloadPlan.ConversionFile, "-protocol_whitelist", "file", "-i", part, .. how, target])
+                start.ArgumentList.Add(argument);
             using var ffmpeg = new Process { StartInfo = start };
             try { ffmpeg.Start(); } catch (System.ComponentModel.Win32Exception) { return false; }
             EngineJob.Add(ffmpeg);
             try { ffmpeg.StandardInput.Close(); } catch (IOException) { }
             var said = Task.WhenAll(ffmpeg.StandardOutput.ReadToEndAsync(), ffmpeg.StandardError.ReadToEndAsync());
             using var limit = new CancellationTokenSource(TimeSpan.FromMinutes(30));
-            try { await ffmpeg.WaitForExitAsync(limit.Token); }
+            try
+            {
+                var exited = ffmpeg.WaitForExitAsync(limit.Token);
+                while (await Task.WhenAny(exited, Task.Delay(500)) != exited)
+                    if (recorded > 0 && ConversionProgress.Read(progress) is { } done)
+                        dispatch(() => item.Detail = saying + $"  {Math.Min(done.Seconds / recorded * 100, 99):0}%");
+                await exited;
+            }
             catch (OperationCanceledException)
             {
                 try { ffmpeg.Kill(true); } catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { }
