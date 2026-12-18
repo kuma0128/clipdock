@@ -70,7 +70,10 @@ try {
         $archive = Join-Path $root 'artifacts\ClipDock-win-x64.zip'
         if (Test-Path -LiteralPath $archive) { Remove-Item -LiteralPath $archive -Force }
         [System.IO.Compression.ZipFile]::CreateFromDirectory($output, $archive, [System.IO.Compression.CompressionLevel]::Optimal, $true)
-        Get-FileHash -LiteralPath $archive -Algorithm SHA256 | Select-Object Hash, Path
+        # Beside the archive, as for the installer; an old one would otherwise be published with the new archive.
+        $archiveHash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+        "$archiveHash  $([IO.Path]::GetFileName($archive))" | Set-Content -LiteralPath ($archive + '.sha256') -Encoding ascii
+        Write-Output "SHA256: $archiveHash"
     }
     Write-Output "Ready: $output"
 }
