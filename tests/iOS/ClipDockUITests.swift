@@ -65,6 +65,10 @@ final class ClipDockUITests: XCTestCase {
         pasteLink("empty")
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "動画そのもののリンク"))
             .firstMatch.waitForExistence(timeout: 30))
+        // A stream that has not ended is not saved on the phone, and it says so.
+        pasteLink("live.m3u8")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "配信が終わるまで"))
+            .firstMatch.waitForExistence(timeout: 30))
         app.terminate()
         app.launch()
         XCTAssertTrue(tone.waitForExistence(timeout: 10))
