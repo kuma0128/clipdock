@@ -160,12 +160,12 @@
                         </StackPanel>
                       </StackPanel>
                       <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                        <Button Style="{StaticResource RowButton}" Content="{DynamicResource L3AA692FCAAE417D4}" Click="OpenFile_Click" Visibility="{Binding IsCompleted, Converter={StaticResource BoolVisibility}}" />
-                        <Button Style="{StaticResource RowButton}" Content="{DynamicResource L828D4CEC1F3C370D}" Click="ShowFile_Click" Visibility="{Binding IsCompleted, Converter={StaticResource BoolVisibility}}" />
-                        <Button Style="{StaticResource RowButton}" Content="{DynamicResource LBCA84EA5C65FEE0E}" Click="Cancel_Click" Visibility="{Binding CanCancel, Converter={StaticResource BoolVisibility}}" />
-                        <Button Style="{StaticResource RowButton}" Content="{DynamicResource LFB6CC190949DA044}" Click="Retry_Click" Visibility="{Binding CanRetry, Converter={StaticResource BoolVisibility}}" ToolTip="{DynamicResource L0C61D76B28E56214}" />
-                        <Button Style="{StaticResource RowButton}" Content="{DynamicResource LD4CC6DB156473F80}" Click="OpenPage_Click" Visibility="{Binding CanRetry, Converter={StaticResource BoolVisibility}}" ToolTip="{DynamicResource L9036793549DFECC8}" />
-                        <Button Style="{StaticResource IconButton}" Margin="4,0,0,0" Click="Remove_Click" Visibility="{Binding CanRemove, Converter={StaticResource BoolVisibility}}" ToolTip="{DynamicResource L08AF4BF2DB0C1D2A}" AutomationProperties.Name="{DynamicResource L08AF4BF2DB0C1D2A}">
+                        <Button Style="{StaticResource RowButton}" Content="{DynamicResource L3AA692FCAAE417D4}" Click="OpenFile_Click" AutomationProperties.HelpText="{Binding Title}" Visibility="{Binding IsCompleted, Converter={StaticResource BoolVisibility}}" />
+                        <Button Style="{StaticResource RowButton}" Content="{DynamicResource L828D4CEC1F3C370D}" Click="ShowFile_Click" AutomationProperties.HelpText="{Binding Title}" Visibility="{Binding IsCompleted, Converter={StaticResource BoolVisibility}}" />
+                        <Button Style="{StaticResource RowButton}" Content="{DynamicResource LBCA84EA5C65FEE0E}" Click="Cancel_Click" AutomationProperties.HelpText="{Binding Title}" Visibility="{Binding CanCancel, Converter={StaticResource BoolVisibility}}" />
+                        <Button Style="{StaticResource RowButton}" Content="{DynamicResource LFB6CC190949DA044}" Click="Retry_Click" AutomationProperties.HelpText="{Binding Title}" Visibility="{Binding CanRetry, Converter={StaticResource BoolVisibility}}" ToolTip="{DynamicResource L0C61D76B28E56214}" />
+                        <Button Style="{StaticResource RowButton}" Content="{DynamicResource LD4CC6DB156473F80}" Click="OpenPage_Click" AutomationProperties.HelpText="{Binding Title}" Visibility="{Binding CanRetry, Converter={StaticResource BoolVisibility}}" ToolTip="{DynamicResource L9036793549DFECC8}" />
+                        <Button Style="{StaticResource IconButton}" Margin="4,0,0,0" Click="Remove_Click" AutomationProperties.HelpText="{Binding Title}" Visibility="{Binding CanRemove, Converter={StaticResource BoolVisibility}}" ToolTip="{DynamicResource L08AF4BF2DB0C1D2A}" AutomationProperties.Name="{DynamicResource L08AF4BF2DB0C1D2A}">
                           <Viewbox Width="16" Height="16"><Path Style="{StaticResource Icon}" Data="{StaticResource IconClose}" /></Viewbox>
                         </Button>
                       </StackPanel>

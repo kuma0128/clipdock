@@ -171,12 +171,12 @@
                         </StackPanel>
                       </StackPanel>
                       <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                        <Button Classes="row" Content="{DynamicResource L3AA692FCAAE417D4}" Click="OpenFile_Click" IsVisible="{Binding IsCompleted}" />
-                        <Button Classes="row" Content="{DynamicResource L828D4CEC1F3C370D}" Click="ShowFile_Click" IsVisible="{Binding IsCompleted}" ToolTip.Tip="{DynamicResource LE00F25E90B3B4068}" />
-                        <Button Classes="row" Content="{DynamicResource LBCA84EA5C65FEE0E}" Click="Cancel_Click" IsVisible="{Binding CanCancel}" />
-                        <Button Classes="row" Content="{DynamicResource LFB6CC190949DA044}" Click="Retry_Click" IsVisible="{Binding CanRetry}" ToolTip.Tip="{DynamicResource L0C61D76B28E56214}" />
-                        <Button Classes="row" Content="{DynamicResource LD4CC6DB156473F80}" Click="OpenPage_Click" IsVisible="{Binding CanRetry}" ToolTip.Tip="{DynamicResource L9036793549DFECC8}" />
-                        <Button Classes="icon" Margin="4,0,0,0" Click="Remove_Click" IsVisible="{Binding CanRemove}" ToolTip.Tip="{DynamicResource L08AF4BF2DB0C1D2A}" AutomationProperties.Name="{DynamicResource L08AF4BF2DB0C1D2A}">
+                        <Button Classes="row" Content="{DynamicResource L3AA692FCAAE417D4}" Click="OpenFile_Click" AutomationProperties.HelpText="{Binding Title}" IsVisible="{Binding IsCompleted}" />
+                        <Button Classes="row" Content="{DynamicResource L828D4CEC1F3C370D}" Click="ShowFile_Click" AutomationProperties.HelpText="{Binding Title}" IsVisible="{Binding IsCompleted}" ToolTip.Tip="{DynamicResource LE00F25E90B3B4068}" />
+                        <Button Classes="row" Content="{DynamicResource LBCA84EA5C65FEE0E}" Click="Cancel_Click" AutomationProperties.HelpText="{Binding Title}" IsVisible="{Binding CanCancel}" />
+                        <Button Classes="row" Content="{DynamicResource LFB6CC190949DA044}" Click="Retry_Click" AutomationProperties.HelpText="{Binding Title}" IsVisible="{Binding CanRetry}" ToolTip.Tip="{DynamicResource L0C61D76B28E56214}" />
+                        <Button Classes="row" Content="{DynamicResource LD4CC6DB156473F80}" Click="OpenPage_Click" AutomationProperties.HelpText="{Binding Title}" IsVisible="{Binding CanRetry}" ToolTip.Tip="{DynamicResource L9036793549DFECC8}" />
+                        <Button Classes="icon" Margin="4,0,0,0" Click="Remove_Click" AutomationProperties.HelpText="{Binding Title}" IsVisible="{Binding CanRemove}" ToolTip.Tip="{DynamicResource L08AF4BF2DB0C1D2A}" AutomationProperties.Name="{DynamicResource L08AF4BF2DB0C1D2A}">
                           <Viewbox Width="16" Height="16"><Path Classes="icon" Data="{StaticResource IconClose}" /></Viewbox>
                         </Button>
                       </StackPanel>
