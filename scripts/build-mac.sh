@@ -68,7 +68,13 @@ rm -rf "$staging"; mkdir -p "$staging"
 cp -R "$app" "$staging/"
 ln -s /Applications "$staging/Applications"
 rm -f "$image"
-hdiutil create -volname "ClipDock" -srcfolder "$staging" -ov -format UDZO "$image" >/dev/null
+# The system is sometimes busy with disk images for a while ("Resource busy"), as on the build machines.
+for try in 1 2 3 4 5 6 7 8; do
+  hdiutil create -volname "ClipDock" -srcfolder "$staging" -ov -format UDZO "$image" >/dev/null && break
+  rm -f "$image"
+  if [ "$try" -eq 8 ]; then hdiutil info; exit 1; fi
+  sleep $((try * 3))
+done
 rm -rf "$staging"
 (cd "$release" && shasum -a 256 "$(basename "$image")" > "$(basename "$image").sha256")
 
