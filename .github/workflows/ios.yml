@@ -160,7 +160,8 @@ jobs:
           MINIMUM: ${{ needs.ios.outputs.minimum }}
         run: |
           tag="$GITHUB_REF_NAME"
-          test -n "$VERSION" && test "$tag" = "ios-v$VERSION"
+          test -n "$VERSION"
+          test "$tag" = "ios-v$VERSION"
           ls artifacts/ios/*.ipa artifacts/ios/*.sha256 artifacts/ios/simulator*.png
           if ! gh release view "$tag" >/dev/null 2>&1; then
             gh release create "$tag" --verify-tag --draft --latest=false --title "ClipDock for iPhone $VERSION" --notes "iOS ${MINIMUM%.0}以降のiPhoneに対応しています。"
