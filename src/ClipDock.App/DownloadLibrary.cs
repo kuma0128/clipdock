@@ -149,12 +149,14 @@ public sealed class DownloadLibrary
     }
 
     // Work folders left behind are cleared at start, in every folder the list saves to: a finished save needs its own no
-    // more, and one no item names can't be retried. A day untouched first, so nothing that runs now is in the way.
+    // more, and one of this copy that no item names can't be retried. A day untouched first, so nothing that runs now is in
+    // the way.
     public Task SweepWorkFoldersAsync(string saveFolder)
     {
         var keep = Jobs.Where(j => !j.IsCompleted).Select(j => j.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var finished = Jobs.Where(j => j.IsCompleted).Select(j => j.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var folders = Jobs.Select(j => j.OutputDirectory).Append(saveFolder).Where(f => !string.IsNullOrWhiteSpace(f)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-        return Task.Run(() => DownloadPlan.SweepWorkDirectories(folders, keep, TimeSpan.FromDays(1)));
+        return Task.Run(() => DownloadPlan.SweepWorkDirectories(folders, keep, finished, TimeSpan.FromDays(1)));
     }
 
     // Takes a failed, cancelled or interrupted item off the list together with its work folder. The list keeps saved

@@ -508,31 +508,45 @@ Check("MP3 extracts best available audio without a video height cap or video rec
     Assert(!DownloadPlan.IsOutputFile(Path.Combine(videos, "audio.mp3"), videos, "mp4"));
     Assert(!DownloadPlan.IsOutputFile(Path.Combine(videos, "..", "audio.mp3"), videos, "mp3"));
 });
-Check("work folders no save will use again are cleared once a day untouched, and nothing else is", () =>
+Check("work folders no save will use again are cleared once a day untouched; another copy's, or one of no known owner, stay", () =>
 {
     var output = Path.Combine(Path.GetTempPath(), "clipdock-sweep-" + Guid.NewGuid().ToString("N"));
     try
     {
         var root = Path.Combine(output, ".clipdock-work");
-        string Folder(string name, bool old)
+        string Folder(char id, string? owner, bool old = true)
         {
-            var path = Directory.CreateDirectory(Path.Combine(root, name)).FullName;
+            var path = Directory.CreateDirectory(Path.Combine(root, new string(id, 32))).FullName;
             var file = Path.Combine(path, "video.part");
             File.WriteAllText(file, "x");
-            if (old) { var then = DateTime.UtcNow.AddDays(-2); File.SetLastWriteTimeUtc(file, then); Directory.SetLastWriteTimeUtc(path, then); }
+            if (owner is not null) File.WriteAllText(Path.Combine(path, "clipdock.json"), JsonSerializer.Serialize(new { Owner = owner }));
+            if (old)
+            {
+                foreach (var entry in Directory.EnumerateFiles(path)) File.SetLastWriteTimeUtc(entry, DateTime.UtcNow.AddDays(-2));
+                Directory.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddDays(-2));
+            }
             return path;
         }
-        var kept = Folder(new string('a', 32), old: true);  // of an item that can still be retried
-        var orphan = Folder(new string('b', 32), old: true); // no item names it
-        var fresh = Folder(new string('c', 32), old: false); // in use now, perhaps by another copy of ClipDock
-        var other = Folder("photos", old: true);              // not named as a job
+        var retried = Folder('a', WorkFolder.Owner);          // of an item that can still be retried
+        var dropped = Folder('b', WorkFolder.Owner);          // this copy's, and no item names it
+        var finished = Folder('c', null);                     // of a finished save, from before owners were noted
+        var fresh = Folder('d', WorkFolder.Owner, old: false); // in use now
+        var others = Folder('e', "0123456789ABCDEF");         // another account's, or a check run's
+        var unknown = Folder('f', null);                      // of no known owner
+        var photos = Directory.CreateDirectory(Path.Combine(root, "photos")).FullName;
+        // A save notes which copy it belongs to.
+        var opened = new string('9', 32);
+        DownloadPlan.PrepareWorkDirectory(output, opened);
+        WorkFolder.OpenAsync(output, opened, false).GetAwaiter().GetResult();
+        Assert(WorkFolder.IsOwnedHere(DownloadPlan.WorkDirectory(output, opened)), "the owner is noted");
         var saved = Path.Combine(output, "saved.mp4");
         File.WriteAllText(saved, "x");
-        DownloadPlan.SweepWorkDirectories([output], new HashSet<string> { new string('a', 32) }, TimeSpan.FromDays(1));
-        Assert(Directory.Exists(kept) && !Directory.Exists(orphan) && Directory.Exists(fresh) && Directory.Exists(other) && File.Exists(saved));
-        foreach (var folder in new[] { kept, fresh, other }) Directory.Delete(folder, true);
+        DownloadPlan.SweepWorkDirectories([output], new HashSet<string> { new string('a', 32) }, new HashSet<string> { new string('c', 32) }, TimeSpan.FromDays(1));
+        Assert(!Directory.Exists(dropped) && !Directory.Exists(finished), "left behind");
+        Assert(Directory.Exists(retried) && Directory.Exists(fresh) && Directory.Exists(others) && Directory.Exists(unknown) && Directory.Exists(photos) && File.Exists(saved), "removed");
+        foreach (var folder in new[] { retried, fresh, others, unknown, photos, DownloadPlan.WorkDirectory(output, opened) }) Directory.Delete(folder, true);
         // Left empty, the folder of work folders goes too; a save folder that is gone is passed over.
-        DownloadPlan.SweepWorkDirectories([Path.Combine(output, "gone"), output], new HashSet<string>(), TimeSpan.FromDays(1));
+        DownloadPlan.SweepWorkDirectories([Path.Combine(output, "gone"), output], new HashSet<string>(), new HashSet<string>(), TimeSpan.FromDays(1));
         Assert(!Directory.Exists(root) && File.Exists(saved));
     }
     finally { Directory.Delete(output, true); }

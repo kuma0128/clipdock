@@ -37,7 +37,17 @@ public sealed class WorkFolder
         public long EngineStart { get; set; }
         public bool Ended { get; set; } = true;
         public DateTimeOffset Begun { get; set; } = DateTimeOffset.UtcNow;
+        // The copy of ClipDock whose history names this save (see Owner); empty from versions before 1.0.11.
+        public string Owner { get; set; } = "";
     }
+
+    // Tells this copy of ClipDock, with its own settings and history, from another saving to the same folder: another
+    // account of the computer, or a run of the checks with a data folder of its own.
+    public static string Owner => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+        System.Text.Encoding.UTF8.GetBytes(Path.GetFullPath(AppPaths.Data).TrimEnd(Path.DirectorySeparatorChar).ToUpperInvariant())))[..16];
+
+    // A work folder this copy wrote, though perhaps no longer in its history.
+    public static bool IsOwnedHere(string directory) => Read(directory) is { Owner.Length: > 0 } notes && notes.Owner == Owner;
     // Key: the stem of a video with an id of its own, otherwise empty. Address: a checksum of the complete addresses.
     private sealed record Finished(string File, long Size, string Key, string Address, string Name, int Place, double Duration, bool SizeKnown);
     private sealed record Delivered(string Key, string Address, string File, int Place);
@@ -95,6 +105,7 @@ public sealed class WorkFolder
         if (notes is not null) EndEngine(notes);
         var folder = new WorkFolder(directory, Path.GetFullPath(output), jobId[..8], notes ?? new Notes());
         notes = folder.notes;
+        notes.Owner = Owner;
         // After a power cut the end of a file can be missing although its size is right.
         var cutOff = !notes.Ended && notes.EngineStart < (DateTimeOffset.UtcNow - TimeSpan.FromMilliseconds(Environment.TickCount64)).UtcTicks;
         var stale = cutOff || (DateTimeOffset.UtcNow - notes.Begun).Duration() > Fresh;

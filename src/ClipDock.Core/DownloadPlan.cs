@@ -165,10 +165,11 @@ public static class DownloadPlan
         directory.Delete(true);
     }
 
-    // Removes work folders no save will use again: those not in `keep` (a finished save whose clean-up failed, an item taken
-    // off the list or dropped from the history), once nothing in them has changed for `untouched`. Only folders named as a
-    // job, never through a link, and the folder of work folders itself when it is left empty.
-    public static void SweepWorkDirectories(IEnumerable<string> outputs, IReadOnlySet<string> keep, TimeSpan untouched)
+    // Removes work folders no save will use again, once nothing in them has changed for `untouched`: those of `finished`
+    // saves whose clean-up failed, and those this copy of ClipDock wrote for an item no longer in `keep` (taken off the list,
+    // dropped from the history). Another copy's, or one whose owner can't be told, stays. Only folders named as a job, never
+    // through a link, and the folder of work folders itself when it is left empty.
+    public static void SweepWorkDirectories(IEnumerable<string> outputs, IReadOnlySet<string> keep, IReadOnlySet<string> finished, TimeSpan untouched)
     {
         var every = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = true };
         foreach (var output in outputs)
@@ -180,6 +181,7 @@ public static class DownloadPlan
                 foreach (var folder in root.EnumerateDirectories())
                 {
                     if (!Guid.TryParseExact(folder.Name, "N", out _) || keep.Contains(folder.Name)) continue;
+                    if (!finished.Contains(folder.Name) && !WorkFolder.IsOwnedHere(folder.FullName)) continue;
                     var touched = folder.EnumerateFileSystemInfos("*", every).Select(entry => entry.LastWriteTimeUtc).Append(folder.LastWriteTimeUtc).Max();
                     if (DateTime.UtcNow - touched < untouched) continue;
                     try { CleanWorkDirectory(output, folder.Name); }
