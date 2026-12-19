@@ -130,7 +130,13 @@ public static partial class DownloadEngine
                 throw new IOException(ClipDock.Core.Localization.Text("このURLから保存できる動画が見つかりませんでした。動画そのもののページのURLを入力してください。"));
             var shown = results.FirstOrDefault(File.Exists) ?? results[0];
             finish = () => { item.FilePath = shown; item.FileCount = results.Count; item.Percent = 100; item.State = "completed"; item.Detail = Path.GetFileName(shown); };
-            try { DownloadPlan.CleanWorkDirectory(item.OutputDirectory, item.Id); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            // A virus scanner or the last of FFmpeg can hold a file for a moment. What still stays is cleared at a later start.
+            for (var attempt = 1; ; attempt++)
+            {
+                try { DownloadPlan.CleanWorkDirectory(item.OutputDirectory, item.Id); break; }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { if (attempt == 5) break; }
+                await Task.Delay(300);
+            }
         }
         catch (OperationCanceledException) { finish = () => { item.State = "cancelled"; item.Detail = ClipDock.Core.Localization.Text("中断しました。再試行すると、続けられるところから再開します。"); }; }
         catch (Exception ex) { var message = session?.Redact(ex.Message) ?? ex.Message; finish = () => { item.State = "failed"; item.Detail = DownloadFailure.Describe(item.Request.Url, message) + Partly(); }; }
