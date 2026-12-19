@@ -332,7 +332,8 @@ public static partial class DownloadEngine
 
         async Task PlayableHereAsync(string file)
         {
-            if (!file.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase) || await MediaCheck.VideoAsync(tools, file) is not { } video || VideoDecoders.Plays(video.Codec)) return;
+            // A stopped live recording is delivered as it was recorded: the user asked for it to end, not for minutes more.
+            if (ct.IsCancellationRequested || !file.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase) || await MediaCheck.VideoAsync(tools, file) is not { } video || VideoDecoders.Plays(video.Codec)) return;
             var converting = ClipDock.Core.Localization.Text("結合・変換を処理中です。完了までお待ちください…");
             dispatch(() => { item.State = "converting"; item.Detail = converting; });
             var converted = file[..^4] + ".h264.mp4";

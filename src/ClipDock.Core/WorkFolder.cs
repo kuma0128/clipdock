@@ -42,9 +42,37 @@ public sealed class WorkFolder
     }
 
     // Tells this copy of ClipDock, with its own settings and history, from another saving to the same folder: another
-    // account of the computer, or a run of the checks with a data folder of its own.
-    public static string Owner => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
-        System.Text.Encoding.UTF8.GetBytes(Path.GetFullPath(AppPaths.Data).TrimEnd(Path.DirectorySeparatorChar).ToUpperInvariant())))[..16];
+    // account, another computer (perhaps with the same user name) on a network or synced folder, or a run of the checks
+    // with a data folder of its own. A random name kept in the data folder.
+    public static string Owner
+    {
+        get
+        {
+            lock (OwnerGate)
+            {
+                var data = Path.GetFullPath(AppPaths.Data);
+                if (owner is { } known && known.Data == data) return known.Name;
+                var file = Path.Combine(data, "owner");
+                var name = "";
+                try
+                {
+                    if (File.Exists(file)) name = File.ReadAllText(file).Trim();
+                    if (!Guid.TryParseExact(name, "N", out _))
+                    {
+                        name = Guid.NewGuid().ToString("N");
+                        Directory.CreateDirectory(data);
+                        File.WriteAllText(file, name);
+                    }
+                }
+                // Without a name that lasts, folders are noted as nobody's and never swept.
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return ""; }
+                owner = (data, name);
+                return name;
+            }
+        }
+    }
+    private static readonly object OwnerGate = new();
+    private static (string Data, string Name)? owner;
 
     // A work folder this copy wrote, though perhaps no longer in its history.
     public static bool IsOwnedHere(string directory) => Read(directory) is { Owner.Length: > 0 } notes && notes.Owner == Owner;

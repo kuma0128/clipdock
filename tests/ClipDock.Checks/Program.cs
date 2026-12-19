@@ -524,8 +524,11 @@ Check("MP3 extracts best available audio without a video height cap or video rec
 Check("work folders no save will use again are cleared once a day untouched; another copy's, or one of no known owner, stay", () =>
 {
     var output = Path.Combine(Path.GetTempPath(), "clipdock-sweep-" + Guid.NewGuid().ToString("N"));
+    // The owner's name is kept in the data folder, which is not the user's here.
+    AppPaths.UseDataDirectory(Path.Combine(output, "data"));
     try
     {
+        Assert(WorkFolder.Owner.Length == 32 && WorkFolder.Owner == File.ReadAllText(Path.Combine(output, "data", "owner")), "the owner is named once and kept");
         var root = Path.Combine(output, ".clipdock-work");
         string Folder(char id, string? owner, bool old = true)
         {
