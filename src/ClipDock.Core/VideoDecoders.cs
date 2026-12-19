@@ -23,15 +23,23 @@ public static class VideoDecoders
     };
     private static bool Has(string fourCharacters) => OperatingSystem.IsWindows() ? WindowsHas(fourCharacters) : fourCharacters == "AV01" && MacHasAv1();
 
-    internal static bool MacHasAv1()
+    // Told by the chip: VideoToolbox answers yes for AV1 on an M1 as well, whose QuickTime shows no picture.
+    internal static bool MacHasAv1() => OperatingSystem.IsMacOS() && ChipHasAv1(MacChip());
+    internal static bool ChipHasAv1(string chip) =>
+        System.Text.RegularExpressions.Regex.Match(chip, @"^Apple M(\d+)\b") is { Success: true } match && int.Parse(match.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) >= 3;
+    internal static string MacChip()
     {
-        if (!OperatingSystem.IsMacOS()) return false;
-        try { return VTIsHardwareDecodeSupported(0x61763031); } // 'av01'
-        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException) { return false; }
+        try
+        {
+            nint length = 0;
+            if (sysctlbyname("machdep.cpu.brand_string", null, ref length, 0, 0) != 0 || length <= 0) return "";
+            var text = new byte[length];
+            return sysctlbyname("machdep.cpu.brand_string", text, ref length, 0, 0) == 0 ? System.Text.Encoding.UTF8.GetString(text, 0, (int)length).TrimEnd('\0') : "";
+        }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException) { return ""; }
     }
-    [DllImport("/System/Library/Frameworks/VideoToolbox.framework/VideoToolbox")]
-    [return: MarshalAs(UnmanagedType.U1)]
-    private static extern bool VTIsHardwareDecodeSupported(uint codecType);
+    [DllImport("libc", CharSet = CharSet.Ansi)]
+    private static extern int sysctlbyname(string name, byte[]? value, ref nint length, nint newValue, nint newLength);
 
     internal static bool WindowsHas(string fourCharacters)
     {

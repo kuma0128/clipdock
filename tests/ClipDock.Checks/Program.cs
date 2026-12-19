@@ -478,14 +478,16 @@ Check("up to 1080p a video this computer plays comes first, within the chosen qu
     foreach (var quality in new[] { "2160", "best" }) Assert(!DownloadPlan.FormatChoice(quality, "avc|h264").Contains("avc"));
     // No Windows has a decoder for what does not exist.
     if (OperatingSystem.IsWindows()) Assert(!VideoDecoders.WindowsHas("ZZZZ"));
-    // Asked of VideoToolbox on a Mac (an M1 or M2 says no); nowhere else.
+    // From the M3 on a Mac shows AV1, told by its chip; nowhere else.
+    Assert(VideoDecoders.ChipHasAv1("Apple M3") && VideoDecoders.ChipHasAv1("Apple M4 Pro") && VideoDecoders.ChipHasAv1("Apple M10") &&
+        !VideoDecoders.ChipHasAv1("Apple M1 (Virtual)") && !VideoDecoders.ChipHasAv1("Apple M2 Max") && !VideoDecoders.ChipHasAv1("Intel(R) Core(TM) i7-9750H CPU @ 2.60GHz") && !VideoDecoders.ChipHasAv1(""));
     if (!OperatingSystem.IsMacOS()) Assert(!VideoDecoders.MacHasAv1());
     else
     {
-        // The chip tells whether the answer is right: from the M3 on, AV1 is in hardware.
         using var sysctl = Process.Start(new ProcessStartInfo("/usr/sbin/sysctl", "-n machdep.cpu.brand_string") { RedirectStandardOutput = true, UseShellExecute = false })!;
         var chip = sysctl.StandardOutput.ReadToEnd().Trim();
         sysctl.WaitForExit();
+        Assert(VideoDecoders.MacChip() == chip, VideoDecoders.MacChip());
         Console.WriteLine($"  this Mac ({chip}) shows AV1: {VideoDecoders.MacHasAv1()}; plays {VideoDecoders.Playable}");
     }
     Assert(VideoDecoders.Plays("h264") && VideoDecoders.Plays("mpeg4") && VideoDecoders.Plays("hevc") == VideoDecoders.Playable.Contains("hvc"));
