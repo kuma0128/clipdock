@@ -83,8 +83,17 @@ public static partial class DownloadEngine
                 var good = await DeliverAsync(work);
                 if (good && !work.IsDone)
                 {
-                    exitCode = await RunEngineAsync(work);
-                    good = await DeliverAsync(work);
+                    try
+                    {
+                        exitCode = await RunEngineAsync(work);
+                        good = await DeliverAsync(work);
+                    }
+                    // An attempt from scratch that could not run (the engine blocked, the disk full) gives back what it set aside.
+                    catch
+                    {
+                        try { await work.SettleAsync(); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+                        throw;
+                    }
                     await work.SettleAsync();
                 }
                 (results, places) = ([.. work.Results], work.Places);

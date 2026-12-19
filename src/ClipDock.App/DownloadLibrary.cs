@@ -134,7 +134,8 @@ public sealed class DownloadLibrary
 
     public void Cancel(DownloadItem item)
     {
-        if (operations.TryGetValue(item, out var operation)) { item.Detail = Localization.Text("キャンセルしています…"); operation.Cancel(); }
+        // A save that ended a moment before keeps what it says (the file, the reason), which also goes into the history.
+        if (item.CanCancel && operations.TryGetValue(item, out var operation)) { item.Detail = Localization.Text("キャンセルしています…"); operation.Cancel(); }
         else if (item.State == "queued") { item.State = "cancelled"; item.Detail = Localization.Text("待機を取り消しました。"); }
     }
 
