@@ -225,7 +225,13 @@ internal static class UpdateChecks
                 var script = Path.Combine(root, "update.sh");
                 File.WriteAllText(script, ClipDock.Mac.MacUpdater.Script);
                 using var app = System.Diagnostics.Process.Start("/bin/sleep", "1")!;
-                var status = Run("/bin/sh", script, app.Id.ToString(), image, bundle, version, "none", Path.Combine(root, "update.log"));
+                var log = Path.Combine(root, "update.log");
+                var opened = File.Exists(log);
+                var status = Run("/bin/sh", script, app.Id.ToString(), image, bundle, version, "none", log);
+                // The build machines' virtual Macs at times refuse a disk image for minutes after two in a row ("Resource
+                // temporarily unavailable"). A user opens one per update; the first of these must open.
+                if (opened && File.ReadAllText(log).Contains("could not open the disk image", StringComparison.Ordinal))
+                    throw new SkipCheckException("this Mac refused a further disk image: " + File.ReadAllText(log).ReplaceLineEndings(" | "));
                 Assert(!File.Exists(image) && !File.Exists(script), "the script removes the disk image and itself: " + File.ReadAllText(Path.Combine(root, "update.log")));
                 return status;
             }
