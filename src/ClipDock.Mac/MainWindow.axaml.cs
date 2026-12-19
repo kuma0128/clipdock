@@ -91,6 +91,7 @@ public partial class MainWindow : Window
         OutputLabel.Text = outputDirectory;
         ToolTip.SetTip(OutputLabel, outputDirectory);
         RefreshSummary();
+        _ = library.SweepWorkFoldersAsync(outputDirectory);
         UpdateEngineStatus();
         QualityBox.SelectionChanged += (_, _) => SaveState();
         // Choosing one format clears the other, so one handler sees every change.

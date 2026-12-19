@@ -508,6 +508,35 @@ Check("MP3 extracts best available audio without a video height cap or video rec
     Assert(!DownloadPlan.IsOutputFile(Path.Combine(videos, "audio.mp3"), videos, "mp4"));
     Assert(!DownloadPlan.IsOutputFile(Path.Combine(videos, "..", "audio.mp3"), videos, "mp3"));
 });
+Check("work folders no save will use again are cleared once a day untouched, and nothing else is", () =>
+{
+    var output = Path.Combine(Path.GetTempPath(), "clipdock-sweep-" + Guid.NewGuid().ToString("N"));
+    try
+    {
+        var root = Path.Combine(output, ".clipdock-work");
+        string Folder(string name, bool old)
+        {
+            var path = Directory.CreateDirectory(Path.Combine(root, name)).FullName;
+            var file = Path.Combine(path, "video.part");
+            File.WriteAllText(file, "x");
+            if (old) { var then = DateTime.UtcNow.AddDays(-2); File.SetLastWriteTimeUtc(file, then); Directory.SetLastWriteTimeUtc(path, then); }
+            return path;
+        }
+        var kept = Folder(new string('a', 32), old: true);  // of an item that can still be retried
+        var orphan = Folder(new string('b', 32), old: true); // no item names it
+        var fresh = Folder(new string('c', 32), old: false); // in use now, perhaps by another copy of ClipDock
+        var other = Folder("photos", old: true);              // not named as a job
+        var saved = Path.Combine(output, "saved.mp4");
+        File.WriteAllText(saved, "x");
+        DownloadPlan.SweepWorkDirectories([output], new HashSet<string> { new string('a', 32) }, TimeSpan.FromDays(1));
+        Assert(Directory.Exists(kept) && !Directory.Exists(orphan) && Directory.Exists(fresh) && Directory.Exists(other) && File.Exists(saved));
+        foreach (var folder in new[] { kept, fresh, other }) Directory.Delete(folder, true);
+        // Left empty, the folder of work folders goes too; a save folder that is gone is passed over.
+        DownloadPlan.SweepWorkDirectories([Path.Combine(output, "gone"), output], new HashSet<string>(), TimeSpan.FromDays(1));
+        Assert(!Directory.Exists(root) && File.Exists(saved));
+    }
+    finally { Directory.Delete(output, true); }
+});
 // The work folder's rules, each against files an interrupted save can leave.
 void WithWorkFolder(Action<WorkFolderTrial> test)
 {

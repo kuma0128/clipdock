@@ -150,7 +150,10 @@ public static class DownloadPlan
             if (info.Exists && info.Attributes.HasFlag(FileAttributes.ReparsePoint)) throw new IOException(ClipDock.Core.Localization.Text("一時保存先を使用できません。"));
             info.Create();
         }
-        if (OperatingSystem.IsWindows()) File.SetAttributes(Path.GetDirectoryName(directory)!, File.GetAttributes(Path.GetDirectoryName(directory)!) | FileAttributes.Hidden);
+        // Out of sight in Explorer. A network drive without such attributes saves just the same.
+        if (OperatingSystem.IsWindows())
+            try { File.SetAttributes(Path.GetDirectoryName(directory)!, File.GetAttributes(Path.GetDirectoryName(directory)!) | FileAttributes.Hidden); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException) { }
     }
 
     public static void CleanWorkDirectory(string output, string jobId)
@@ -160,6 +163,32 @@ public static class DownloadPlan
         if (directory.Attributes.HasFlag(FileAttributes.ReparsePoint) || directory.Parent!.Attributes.HasFlag(FileAttributes.ReparsePoint))
             throw new IOException(ClipDock.Core.Localization.Text("一時保存先を削除できません。"));
         directory.Delete(true);
+    }
+
+    // Removes work folders no save will use again: those not in `keep` (a finished save whose clean-up failed, an item taken
+    // off the list or dropped from the history), once nothing in them has changed for `untouched`. Only folders named as a
+    // job, never through a link, and the folder of work folders itself when it is left empty.
+    public static void SweepWorkDirectories(IEnumerable<string> outputs, IReadOnlySet<string> keep, TimeSpan untouched)
+    {
+        var every = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = true };
+        foreach (var output in outputs)
+        {
+            try
+            {
+                var root = new DirectoryInfo(Path.Combine(Path.GetFullPath(output), ".clipdock-work"));
+                if (!root.Exists || root.Attributes.HasFlag(FileAttributes.ReparsePoint)) continue;
+                foreach (var folder in root.EnumerateDirectories())
+                {
+                    if (!Guid.TryParseExact(folder.Name, "N", out _) || keep.Contains(folder.Name)) continue;
+                    var touched = folder.EnumerateFileSystemInfos("*", every).Select(entry => entry.LastWriteTimeUtc).Append(folder.LastWriteTimeUtc).Max();
+                    if (DateTime.UtcNow - touched < untouched) continue;
+                    try { CleanWorkDirectory(output, folder.Name); }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+                }
+                if (!root.EnumerateFileSystemInfos().Any()) root.Delete();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or System.Security.SecurityException) { }
+        }
     }
 
     public static bool IsOutputFile(string? file, string? directory, string format = "mp4")

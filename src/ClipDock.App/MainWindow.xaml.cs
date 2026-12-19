@@ -93,6 +93,7 @@ public partial class MainWindow : Window
         browserOverlay.Enabled = BrowserOverlayBox.IsChecked == true;
         OutputLabel.Text = outputDirectory;
         RefreshSummary();
+        _ = library.SweepWorkFoldersAsync(outputDirectory);
         UpdateEngineStatus();
         activationTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
         activationTimer.Tick += (_, _) =>
