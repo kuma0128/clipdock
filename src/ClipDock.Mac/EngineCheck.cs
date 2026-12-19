@@ -54,6 +54,40 @@ internal static class EngineCheck
                 Console.WriteLine($"PASS saved {format}: {Path.GetFileName(item.FilePath)} ({new FileInfo(item.FilePath).Length} bytes)");
             }
             server.Stop();
+
+            // A picture in a codec this Mac doesn't show becomes H.264 up to 1080p (see DownloadEngine): VP9, which no Mac shows in
+            // an MP4, and AV1 where this FFmpeg can make it. Without a software AV1 decoder an AV1 video would stay as it came.
+            var ffmpeg = Path.Combine(tools, AppPaths.Executable("ffmpeg"));
+            var (decoders, encoders) = (await RunAsync(ffmpeg, directory, "-hide_banner", "-decoders"), await RunAsync(ffmpeg, directory, "-hide_banner", "-encoders"));
+            static bool Lists(string list, string name) => list.Split('\n').Any(line => line.Split(' ', StringSplitOptions.RemoveEmptyEntries) is [_, var entry, ..] && entry == name);
+            var av1 = Lists(decoders, "libdav1d") || Lists(decoders, "libaom-av1");
+            Console.WriteLine($"{(av1 ? "PASS" : "NOTE")} FFmpeg decodes AV1 in software: {av1}; this Mac shows AV1: {VideoDecoders.Plays("av1")}");
+            var samples = new List<(string Codec, string Encoder)>();
+            if (Lists(encoders, "libvpx-vp9")) samples.Add(("vp9", "libvpx-vp9"));
+            else Console.WriteLine("NOTE FFmpeg makes no VP9 here");
+            if (av1 && !VideoDecoders.Plays("av1") && new[] { "libsvtav1", "libaom-av1" }.FirstOrDefault(name => Lists(encoders, name)) is { } maker) samples.Add(("av1", maker));
+            foreach (var (codec, encoder) in samples)
+            {
+                var foreign = Path.Combine(fixture, codec + ".mp4");
+                await RunAsync(ffmpeg, fixture, ["-hide_banner", "-loglevel", "error", "-y", "-i", sample, "-c:v", encoder, .. encoder == "libaom-av1" ? ["-cpu-used", "8"] : Array.Empty<string>(), "-c:a", "copy", foreign]);
+                var at = FreePort();
+                using var other = new HttpListener();
+                other.Prefixes.Add($"http://127.0.0.1:{at}/");
+                other.Start();
+                _ = ServeAsync(other, foreign);
+                var url = $"http://127.0.0.1:{at}/{codec}.mp4";
+                var item = new DownloadItem
+                {
+                    Request = new DownloadRequest { Url = url, PageUrl = url, Quality = "1080", Format = "mp4", UseLogin = false }.Validated(),
+                    OutputDirectory = output
+                };
+                await DownloadEngine.RunAsync(item, tools, action => action(), CancellationToken.None);
+                other.Stop();
+                var made = item.State == "completed" ? (await RunAsync(Path.Combine(tools, AppPaths.Executable("ffprobe")), directory,
+                    "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_name", "-of", "csv=p=0", item.FilePath)).Trim() : item.Detail;
+                if (made != "h264") throw new IOException($"{codec} where this Mac doesn't show it: {item.State} {made}");
+                Console.WriteLine($"PASS {codec}, which this Mac doesn't show, is saved as H.264");
+            }
             Console.WriteLine("Engine checks passed.");
             return 0;
         }
