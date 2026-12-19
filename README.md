@@ -198,6 +198,8 @@ npm run check
 node scripts/smoke-downloads.mjs "$env:LOCALAPPDATA\ClipDock\tools"
 ```
 
+最後の行は、本物の保存エンジンで合成した動画を保存する確認です（ライブ録画の停止、H.264への変換、再試行など）。GitHub ActionsのWindowsジョブでも毎回実行します。
+
 生成先は `artifacts\ClipDock-win-x64` と `artifacts\ClipDock-win-x64.zip` です。インストーラーの作成・署名・検証は [配布手順](docs/distribution.md) を参照してください。
 
 macOS版はmacOS上でビルドします（.NET 10 SDKが必要）。
