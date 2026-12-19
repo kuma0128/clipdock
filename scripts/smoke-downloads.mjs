@@ -6,12 +6,14 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 
+// Programs carry ".exe" on Windows only; the same run checks the Mac's engine.
+const exe = process.platform === "win32" ? ".exe" : "";
 const tools = path.resolve(process.argv[2] || "artifacts/ClipDock-win-x64/tools");
 const artifacts = path.resolve("artifacts"); fs.mkdirSync(artifacts, { recursive: true });
 const root = fs.mkdtempSync(path.join(artifacts, "parallel-smoke-"));
 const fixture = path.join(root, "fixture"); fs.mkdirSync(fixture);
 function ffmpeg(args) {
-  const result = spawnSync(path.join(tools, "ffmpeg.exe"), ["-hide_banner", "-loglevel", "error", "-y", ...args], { cwd: fixture, windowsHide: true, timeout: 30000 });
+  const result = spawnSync(path.join(tools, "ffmpeg" + exe), ["-hide_banner", "-loglevel", "error", "-y", ...args], { cwd: fixture, windowsHide: true, timeout: 30000 });
   assert.equal(result.status, 0, String(result.error || result.stderr));
 }
 ffmpeg(["-f", "lavfi", "-i", "testsrc2=size=320x180:rate=15", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000", "-t", "2", "-c:v", "libx264", "-threads", "2", "-pix_fmt", "yuv420p", "-c:a", "aac", "-movflags", "+faststart", path.join(fixture, "sample.mp4")]);
@@ -128,7 +130,7 @@ const server = http.createServer((req, res) => {
 await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
 try {
   const address = `http://127.0.0.1:${server.address().port}`;
-  const executable = path.resolve("tests/ClipDock.Checks/bin/Release/net10.0/ClipDock.Checks.exe");
+  const executable = path.resolve("tests/ClipDock.Checks/bin/Release/net10.0/ClipDock.Checks" + exe);
   const child = spawn(executable, ["--download-smoke", tools, address, path.join(root, "保存先 with spaces")], { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
   child.stdout.pipe(process.stdout); child.stderr.pipe(process.stderr);
   const status = await new Promise((resolve, reject) => { child.once("error", reject); child.once("exit", resolve); });

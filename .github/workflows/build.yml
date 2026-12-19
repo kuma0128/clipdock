@@ -124,6 +124,15 @@ jobs:
         run: |
           bash scripts/build-mac.sh arm64
           bash scripts/build-mac.sh x64
+      - name: Save synthetic videos with the real engine (live streams, conversions, retries)
+        env:
+          # Read-only, and sent to api.github.com alone: GitHub limits anonymous requests from shared machines.
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          dotnet run --project tests/ClipDock.Checks -c Release -- --install-engine "$RUNNER_TEMP/clipdock-engine"
+          # The engine runs without it.
+          unset GITHUB_TOKEN
+          node scripts/smoke-downloads.mjs "$RUNNER_TEMP/clipdock-engine"
       - name: Check bundles, the real engine and the windows
         env:
           GITHUB_TOKEN: ${{ github.token }}

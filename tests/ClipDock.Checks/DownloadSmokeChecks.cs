@@ -25,7 +25,7 @@ internal static class DownloadSmokeChecks
         DownloadOperation Enqueue(DownloadItem item) => queue.Enqueue(ct => DownloadEngine.RunAsync(item, tools, Dispatch, ct));
         async Task<string> ProbeAsync(string file, string entries, string format, string[]? more = null, bool all = false)
         {
-            var start = new ProcessStartInfo(Path.Combine(tools, "ffprobe.exe")) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true };
+            var start = new ProcessStartInfo(Path.Combine(tools, AppPaths.Executable("ffprobe"))) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true };
             foreach (var arg in (string[])[.. more ?? [], "-v", "error", .. all ? Array.Empty<string>() : ["-select_streams", "v:0"], "-show_entries", entries, "-of", format, file]) start.ArgumentList.Add(arg);
             using var probe = Process.Start(start)!;
             var text = await probe.StandardOutput.ReadToEndAsync();
@@ -251,7 +251,7 @@ internal static class DownloadSmokeChecks
 
             foreach (var job in jobs.Where(j => j.IsCompleted))
             {
-                var start = new ProcessStartInfo(Path.Combine(tools, "ffprobe.exe")) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+                var start = new ProcessStartInfo(Path.Combine(tools, AppPaths.Executable("ffprobe"))) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
                 foreach (var arg in new[] { "-v", "error", "-show_entries", "stream=codec_type,codec_name,height", "-of", "json", job.FilePath }) start.ArgumentList.Add(arg);
                 using var probe = Process.Start(start)!;
                 var stdout = probe.StandardOutput.ReadToEndAsync(); var stderr = probe.StandardError.ReadToEndAsync();
