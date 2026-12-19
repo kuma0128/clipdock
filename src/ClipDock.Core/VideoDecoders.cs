@@ -7,8 +7,19 @@ namespace ClipDock.Core;
 // video has sound and a black picture. VP9 and AV1 come with Windows 11 as extensions and can be missing as well.
 public static class VideoDecoders
 {
-    public static string Playable => string.Join('|', new[] { ("avc|h264", true), ("hvc|h265", OperatingSystem.IsMacOS() || Has("HEVC")), ("vp0?9", Has("VP90")), ("av0?1", Has("AV01")) }
+    public static string Playable => Override ?? string.Join('|', new[] { ("avc|h264", true), ("hvc|h265", OperatingSystem.IsMacOS() || Has("HEVC")), ("vp0?9", Has("VP90")), ("av0?1", Has("AV01")) }
         .Where(codec => codec.Item2).Select(codec => codec.Item1));
+    // For the checks: a computer that shows only these.
+    internal static string? Override { get; set; }
+
+    // Whether a video in this codec, as FFmpeg names it, shows a picture here. Any other than these four is left as it is.
+    public static bool Plays(string codec) => codec switch
+    {
+        "hevc" => Playable.Contains("hvc", StringComparison.Ordinal),
+        "vp9" => Playable.Contains("vp0?9", StringComparison.Ordinal),
+        "av1" => Playable.Contains("av0?1", StringComparison.Ordinal),
+        _ => true
+    };
     private static bool Has(string fourCharacters) => OperatingSystem.IsWindows() && WindowsHas(fourCharacters);
 
     internal static bool WindowsHas(string fourCharacters)

@@ -282,7 +282,8 @@ public sealed class WorkFolder
     // Once the engine has ended: checks each finished video and moves it to the destination. False when one is no video or not
     // all of one. It is fetched anew then; the others are delivered.
     // check: file, whether its size was told and all of it came, and the length the site told; see MediaCheck.
-    public async Task<bool> DeliverAsync(Func<string, bool, double, Task<bool>> check)
+    // fit: makes a checked file ready for the destination, as by converting it; a cancellation ends the delivery.
+    public async Task<bool> DeliverAsync(Func<string, bool, double, Task<bool>> check, Func<string, Task>? fit = null)
     {
         notes.Ended = true;
         Save();
@@ -298,7 +299,12 @@ public sealed class WorkFolder
                     foreach (var name in notes.Sizes.Keys.Where(name => name.StartsWith(Path.GetFileNameWithoutExtension(file.File) + ".", StringComparison.Ordinal)).ToArray()) notes.Sizes.Remove(name);
                 }
                 // Already there: a video without an id of its own is fetched again by a retry, maybe from another address.
-                else if (!notes.Delivered.Any(result => SameVideo(result, file)) && !await IsDeliveredAsync(path, file.Place)) await MoveAsync(path, file);
+                else if (!notes.Delivered.Any(result => SameVideo(result, file)))
+                {
+                    if (fit is not null) await fit(path);
+                    if (!await IsDeliveredAsync(path, file.Place)) await MoveAsync(path, file);
+                    else await DeleteAsync(path);
+                }
                 else await DeleteAsync(path);
             }
             notes.Finished.Remove(file);

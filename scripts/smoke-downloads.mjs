@@ -16,6 +16,8 @@ function ffmpeg(args) {
 }
 ffmpeg(["-f", "lavfi", "-i", "testsrc2=size=320x180:rate=15", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000", "-t", "2", "-c:v", "libx264", "-threads", "2", "-pix_fmt", "yuv420p", "-c:a", "aac", "-movflags", "+faststart", path.join(fixture, "sample.mp4")]);
 ffmpeg(["-i", path.join(fixture, "sample.mp4"), "-c:v", "libvpx-vp9", "-threads", "2", "-c:a", "libopus", path.join(fixture, "sample.webm")]);
+// VP9 in an MP4, as Facebook sends its reels besides AV1.
+ffmpeg(["-i", path.join(fixture, "sample.mp4"), "-c:v", "libvpx-vp9", "-threads", "2", "-c:a", "copy", path.join(fixture, "vp9.mp4")]);
 ffmpeg(["-i", path.join(fixture, "sample.mp4"), "-c", "copy", "-hls_time", "1", "-hls_list_size", "0", path.join(fixture, "sample.m3u8")]);
 ffmpeg(["-i", path.join(fixture, "sample.mp4"), "-map", "0:v:0", "-map", "0:a:0", "-c", "copy", "-f", "dash", "-seg_duration", "1", "-adaptation_sets", "id=0,streams=v id=1,streams=a", path.join(fixture, "sample.mpd")]);
 

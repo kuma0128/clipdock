@@ -68,9 +68,12 @@ public static partial class DownloadEngine
             if (request.UseLogin && sessionProvider is not null) session = await sessionProvider(request, ct);
             ct.ThrowIfCancellationRequested();
             dispatch(() => item.Detail = session is null ? ClipDock.Core.Localization.Text("動画情報を解析しています…") : ClipDock.Core.Localization.Text("ログイン情報を使って動画情報を解析しています…"));
+            // Up to 1080p the help promises a video this computer plays. When a site has the picture in another codec only, as
+            // Facebook has AV1 and VP9 that many Macs and some PCs don't show, it becomes H.264 before it is delivered.
+            Func<string, Task>? fit = request.Format == "mp4" && request.Quality is "480" or "720" or "1080" ? PlayableHereAsync : null;
             async Task<bool> DeliverAsync(WorkFolder work)
             {
-                try { return await work.DeliverAsync((file, sizeKnown, seconds) => MediaCheck.IsCompleteAsync(tools, file, request.Format == "mp3", sizeKnown, seconds)); }
+                try { return await work.DeliverAsync((file, sizeKnown, seconds) => MediaCheck.IsCompleteAsync(tools, file, request.Format == "mp3", sizeKnown, seconds), fit); }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { throw new IOException(ClipDock.Core.Localization.Text(DownloadFailure.DestinationHint) + "\n" + ex.Message, ex); }
             }
             var (exitCode, complete) = (0, false);
@@ -326,6 +329,47 @@ public static partial class DownloadEngine
         static bool Keepable(JsonElement source) =>
             source.TryGetProperty("protocol", out var value) && value.ValueKind == JsonValueKind.String && value.GetString() is { } protocol &&
             (protocol is "m3u8" or "m3u8_native" or "http" or "https" or "websocket_frag" || protocol.StartsWith("rtmp", StringComparison.Ordinal));
+
+        async Task PlayableHereAsync(string file)
+        {
+            if (!file.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase) || await MediaCheck.VideoAsync(tools, file) is not { } video || VideoDecoders.Plays(video.Codec)) return;
+            var converting = ClipDock.Core.Localization.Text("結合・変換を処理中です。完了までお待ちください…");
+            dispatch(() => { item.State = "converting"; item.Detail = converting; });
+            var converted = file[..^4] + ".h264.mp4";
+            var progress = Path.Combine(Path.GetDirectoryName(file)!, DownloadPlan.ConversionFile);
+            try { File.Delete(progress); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            var start = new ProcessStartInfo(Path.Combine(tools, AppPaths.Executable("ffmpeg")))
+            { UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true };
+            foreach (var argument in (string[])["-v", "error", "-nostdin", "-y", "-progress", progress, "-protocol_whitelist", "file", "-i", file, .. DownloadPlan.ConversionArguments, converted])
+                start.ArgumentList.Add(argument);
+            using var ffmpeg = new Process { StartInfo = start };
+            try { ffmpeg.Start(); } catch (System.ComponentModel.Win32Exception) { return; }
+            EngineJob.Add(ffmpeg);
+            try { ffmpeg.StandardInput.Close(); } catch (IOException) { }
+            var said = Task.WhenAll(ffmpeg.StandardOutput.ReadToEndAsync(), ffmpeg.StandardError.ReadToEndAsync());
+            try
+            {
+                var exited = ffmpeg.WaitForExitAsync(ct);
+                while (await Task.WhenAny(exited, Task.Delay(500)) != exited)
+                    if (video.Seconds > 0 && ConversionProgress.Read(progress) is { } done)
+                        dispatch(() => item.Detail = converting + $"  {Math.Min(done.Seconds / video.Seconds * 100, 99):0}%");
+                await exited;
+            }
+            catch (OperationCanceledException)
+            {
+                try { ffmpeg.Kill(true); } catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+                try { await ffmpeg.WaitForExitAsync(); File.Delete(converted); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+                throw;
+            }
+            await said;
+            // What could not be converted is delivered as it came: a file in another codec is still better than none.
+            try
+            {
+                if (ffmpeg.ExitCode == 0 && await MediaCheck.VideoAsync(tools, converted) is { Codec: "h264" }) File.Move(converted, file, overwrite: true);
+                else File.Delete(converted);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
 
         async Task<bool> KeepRecordingAsync(WorkFolder work, string name, double recorded)
         {

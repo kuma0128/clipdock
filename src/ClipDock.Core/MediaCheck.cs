@@ -44,6 +44,23 @@ public static class MediaCheck
             end.Exit == 0 && !end.Errors.Contains("partial file", StringComparison.OrdinalIgnoreCase) && !end.Errors.Contains("ended prematurely", StringComparison.OrdinalIgnoreCase);
     }
 
+    // The codec of the first picture, as FFmpeg names it, and the length; null for a file without a picture or one that can't
+    // be read.
+    public static async Task<(string Codec, double Seconds)?> VideoAsync(string tools, string file)
+    {
+        if (await RunAsync(Path.Combine(tools, AppPaths.Executable("ffprobe")),
+            ["-v", "error", "-protocol_whitelist", "file", "-select_streams", "V:0", "-show_entries", "stream=codec_name:format=duration", "-of", "json", file]) is not { Exit: 0 } probe) return null;
+        try
+        {
+            using var json = JsonDocument.Parse(probe.Output);
+            var codec = json.RootElement.TryGetProperty("streams", out var streams) ? streams.EnumerateArray().Select(s => s.TryGetProperty("codec_name", out var name) ? name.GetString() : null).FirstOrDefault() : null;
+            var seconds = json.RootElement.TryGetProperty("format", out var format) && format.TryGetProperty("duration", out var length) &&
+                double.TryParse(length.GetString(), System.Globalization.CultureInfo.InvariantCulture, out var value) ? value : 0;
+            return codec is null ? null : (codec, seconds);
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException) { return null; }
+    }
+
     // An MP4 is a row of boxes, each with its size in front. FFmpeg says nothing when the last one is cut short. What follows
     // the boxes it knows is left alone: files with something added at the end play well.
     public static bool IsCutMp4(string file)

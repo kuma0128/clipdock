@@ -197,6 +197,26 @@ internal static class DownloadSmokeChecks
             if (!double.TryParse(length.Trim(), System.Globalization.CultureInfo.InvariantCulture, out seconds) || Math.Abs(seconds - 3) > 0.2) throw new Exception($"Another video behind the address: {length} of 3 seconds.");
             Console.WriteLine("PASS a save stopped during the conversion, or one whose video was replaced, is complete after a retry");
 
+            // Up to 1080p a picture in a codec this computer doesn't show (as Facebook has AV1 and VP9 only) becomes H.264, and
+            // says so; one it shows stays as it came.
+            async Task<string> CodecAsync(string file) => (await ProbeAsync(file, "stream=codec_name", "csv=p=0")).Trim();
+            var foreign = Job("/foreign/vp9.mp4", quality: "1080");
+            var shown = Job("/shown/vp9.mp4", quality: "1080");
+            jobs.Remove(foreign); jobs.Remove(shown);
+            var shownConverting = false;
+            foreign.PropertyChanged += (_, e) => shownConverting |= e.PropertyName == nameof(DownloadItem.State) && foreign.State == "converting";
+            try
+            {
+                VideoDecoders.Override = "avc|h264";
+                await Enqueue(foreign).Completion.WaitAsync(TimeSpan.FromSeconds(90));
+                VideoDecoders.Override = "avc|h264|vp0?9";
+                await Enqueue(shown).Completion.WaitAsync(TimeSpan.FromSeconds(60));
+            }
+            finally { VideoDecoders.Override = null; }
+            var (madeCodec, keptCodec) = (foreign.IsCompleted ? await CodecAsync(foreign.FilePath) : foreign.Detail, shown.IsCompleted ? await CodecAsync(shown.FilePath) : shown.Detail);
+            if (madeCodec != "h264" || keptCodec != "vp9" || !shownConverting) throw new Exception($"VP9 where only H.264 plays: {madeCodec} (said so: {shownConverting}); where VP9 plays: {keptCodec}");
+            Console.WriteLine("PASS up to 1080p a picture this computer doesn't show becomes H.264, and one it shows stays as it came");
+
             var first = Job("/slow-stop1/sample.mp4"); var second = Job("/slow-stop2/sample.mp4"); var pending = Job("/queued/sample.mp4");
             var firstOperation = Enqueue(first); var secondOperation = Enqueue(second); var pendingOperation = Enqueue(pending);
             await Until(() => first.Percent > 0 && second.Percent > 0);

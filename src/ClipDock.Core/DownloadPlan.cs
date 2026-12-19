@@ -36,6 +36,9 @@ public static class DownloadPlan
     // height (a last odd row or column is cut off) and 8 bits of colour, whatever the original has.
     private const string Conversion = "-map -0 -map 0:V:0? -map 0:a? -vf crop=trunc(iw/2)*2:trunc(ih/2)*2 -c:v libx264 -preset fast -crf 20 -pix_fmt yuv420p " +
         "-c:a aac -b:a 192k -movflags +faststart";
+    // The same for FFmpeg itself, as ClipDock runs it on a finished MP4 whose picture this computer can't show. "-map -0"
+    // undoes the streams the engine maps first, and is an error where nothing was mapped before.
+    public static string[] ConversionArguments => Conversion["-map -0 ".Length..].Split(' ');
     // A post can hold several videos, up to 20 on Instagram, and they are saved together. A channel or a list of hundreds is
     // not what a video page's URL asks for; it ends here instead of filling the disk.
     public const int MaxEntries = 20;
