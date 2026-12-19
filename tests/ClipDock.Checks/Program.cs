@@ -478,7 +478,11 @@ Check("up to 1080p a video this computer plays comes first, within the chosen qu
     foreach (var quality in new[] { "2160", "best" }) Assert(!DownloadPlan.FormatChoice(quality, "avc|h264").Contains("avc"));
     // No Windows has a decoder for what does not exist.
     if (OperatingSystem.IsWindows()) Assert(!VideoDecoders.WindowsHas("ZZZZ"));
-    Assert(VideoDecoders.Playable.StartsWith("avc|h264", StringComparison.Ordinal) && (VideoDecoders.Playable == "avc|h264|hvc|h265" || !OperatingSystem.IsMacOS()), VideoDecoders.Playable);
+    // Asked of VideoToolbox on a Mac (an M1 or M2 says no); nowhere else.
+    if (!OperatingSystem.IsMacOS()) Assert(!VideoDecoders.MacHasAv1());
+    else Console.WriteLine($"  this Mac shows AV1: {VideoDecoders.MacHasAv1()}; plays {VideoDecoders.Playable}");
+    Assert(VideoDecoders.Plays("h264") && VideoDecoders.Plays("mpeg4") && VideoDecoders.Plays("hevc") == VideoDecoders.Playable.Contains("hvc"));
+    Assert(VideoDecoders.Playable.StartsWith("avc|h264", StringComparison.Ordinal) && (!OperatingSystem.IsMacOS() || VideoDecoders.Playable == (VideoDecoders.MacHasAv1() ? "avc|h264|hvc|h265|av0?1" : "avc|h264|hvc|h265")), VideoDecoders.Playable);
 });
 Check("the newest complete report of a conversion counts, whatever else is in the file", () =>
 {

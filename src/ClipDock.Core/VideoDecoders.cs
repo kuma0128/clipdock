@@ -4,7 +4,8 @@ namespace ClipDock.Core;
 
 // What the system's own players show, as beginnings of the names yt-dlp has for it. H.264 plays everywhere. Every Mac plays
 // HEVC (H.265), while Windows needs an extension for it that is sold in the Store and comes with some PCs only; without it a
-// video has sound and a black picture. VP9 and AV1 come with Windows 11 as extensions and can be missing as well.
+// video has sound and a black picture. VP9 and AV1 come with Windows 11 as extensions and can be missing as well. Macs from
+// the M3 on show AV1, older ones don't; QuickTime shows no VP9 in an MP4.
 public static class VideoDecoders
 {
     public static string Playable => Override ?? string.Join('|', new[] { ("avc|h264", true), ("hvc|h265", OperatingSystem.IsMacOS() || Has("HEVC")), ("vp0?9", Has("VP90")), ("av0?1", Has("AV01")) }
@@ -20,7 +21,17 @@ public static class VideoDecoders
         "av1" => Playable.Contains("av0?1", StringComparison.Ordinal),
         _ => true
     };
-    private static bool Has(string fourCharacters) => OperatingSystem.IsWindows() && WindowsHas(fourCharacters);
+    private static bool Has(string fourCharacters) => OperatingSystem.IsWindows() ? WindowsHas(fourCharacters) : fourCharacters == "AV01" && MacHasAv1();
+
+    internal static bool MacHasAv1()
+    {
+        if (!OperatingSystem.IsMacOS()) return false;
+        try { return VTIsHardwareDecodeSupported(0x61763031); } // 'av01'
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException) { return false; }
+    }
+    [DllImport("/System/Library/Frameworks/VideoToolbox.framework/VideoToolbox")]
+    [return: MarshalAs(UnmanagedType.U1)]
+    private static extern bool VTIsHardwareDecodeSupported(uint codecType);
 
     internal static bool WindowsHas(string fourCharacters)
     {
