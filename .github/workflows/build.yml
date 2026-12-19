@@ -107,11 +107,14 @@ jobs:
     if: needs.checks.outputs.desktop == 'true'
     runs-on: macos-latest
     timeout-minutes: 30
-    # A release tag attaches the checked disk images to its GitHub release (artifacts are size-limited).
+    # Read-only, and no token left in the checkout: the engine check runs the newest upstream builds of yt-dlp, FFmpeg and
+    # Deno, which must not be able to change the repository. mac-release attaches the disk images for a release tag.
     permissions:
-      contents: write
+      contents: read
     steps:
       - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-dotnet@v6.1.0
         with:
           dotnet-version: '10.0.x'
@@ -127,14 +130,6 @@ jobs:
         run: |
           bash scripts/test-mac.sh x64
           bash scripts/test-mac.sh arm64
-      - name: Attach the disk images to the release (release tags only)
-        if: startsWith(github.ref, 'refs/tags/v')
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          tag="$GITHUB_REF_NAME"
-          gh release view "$tag" >/dev/null 2>&1 || gh release create "$tag" --draft --verify-tag --title "ClipDock ${tag#v}" --notes "ClipDock ${tag#v}"
-          gh release upload "$tag" artifacts/mac/*.dmg artifacts/mac/*.dmg.sha256 --clobber
       - name: Upload macOS check logs
         if: failure()
         continue-on-error: true
@@ -145,12 +140,37 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
       - uses: actions/upload-artifact@v7.0.2
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
+        with:
+          name: ClipDock-mac
+          path: |
+            artifacts/mac/*.dmg
+            artifacts/mac/*.dmg.sha256
+          if-no-files-found: error
+          retention-days: 1
+  # The only job that may write to the repository, and it runs nothing but gh: the checked disk images of a release tag go
+  # to its draft release.
+  mac-release:
+    needs: macos
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8.0.2
         with:
           name: ClipDock-mac
           path: artifacts/mac
-          if-no-files-found: error
-          retention-days: 1
+      - name: Attach the disk images to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tag="$GITHUB_REF_NAME"
+          ls artifacts/mac/*-arm64-*.dmg artifacts/mac/*-x64-*.dmg artifacts/mac/*.dmg.sha256
+          gh release view "$tag" >/dev/null 2>&1 || gh release create "$tag" --draft --verify-tag --title "ClipDock ${tag#v}" --notes "ClipDock ${tag#v}"
+          gh release upload "$tag" artifacts/mac/*.dmg artifacts/mac/*.dmg.sha256 --clobber
   windows:
     needs: checks
     if: needs.checks.outputs.desktop == 'true'
