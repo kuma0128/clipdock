@@ -217,6 +217,29 @@ internal static class DownloadSmokeChecks
             if (madeCodec != "h264" || keptCodec != "vp9" || !shownConverting) throw new Exception($"VP9 where only H.264 plays: {madeCodec} (said so: {shownConverting}); where VP9 plays: {keptCodec}");
             Console.WriteLine("PASS up to 1080p a picture this computer doesn't show becomes H.264, and one it shows stays as it came");
 
+            // Stopped while it becomes H.264, the save keeps what was fetched; the retry converts it without fetching it again.
+            var halted = Job("/halted/vp9-long.mp4", quality: "1080");
+            jobs.Remove(halted);
+            try
+            {
+                VideoDecoders.Override = "avc|h264";
+                var haltedRun = Enqueue(halted);
+                try { await Until(() => halted.State == "converting"); }
+                catch (OperationCanceledException) { throw new Exception($"Never converted: {halted.State} {halted.Detail}"); }
+                haltedRun.Cancel();
+                await haltedRun.Completion.WaitAsync(TimeSpan.FromSeconds(60)).ContinueWith(_ => { });
+                var haltedState = halted.State;
+                var work = DownloadPlan.WorkDirectory(halted.OutputDirectory, halted.Id);
+                var fetched = Directory.Exists(work) ? Directory.EnumerateFiles(work, "*.mp4").Select(file => Path.GetFileName(file)).ToArray() : [];
+                halted.State = "queued";
+                await Enqueue(halted).Completion.WaitAsync(TimeSpan.FromSeconds(180));
+                var haltedCodec = halted.IsCompleted ? await CodecAsync(halted.FilePath) : halted.Detail;
+                if (haltedState != "cancelled" || fetched is not [var original] || original.EndsWith(".h264.mp4", StringComparison.Ordinal) || haltedCodec != "h264")
+                    throw new Exception($"Stopped while it was converted: {haltedState}, kept [{string.Join(", ", fetched)}]; after a retry {halted.State} {haltedCodec}");
+            }
+            finally { VideoDecoders.Override = null; }
+            Console.WriteLine("PASS stopped while it becomes H.264, a save keeps what was fetched and the retry converts it");
+
             var first = Job("/slow-stop1/sample.mp4"); var second = Job("/slow-stop2/sample.mp4"); var pending = Job("/queued/sample.mp4");
             var firstOperation = Enqueue(first); var secondOperation = Enqueue(second); var pendingOperation = Enqueue(pending);
             await Until(() => first.Percent > 0 && second.Percent > 0);

@@ -50,6 +50,8 @@ public static partial class DownloadEngine
         var engineTemp = Path.Combine(AppPaths.EngineTemp, item.Id);
         var (pictures, problems) = (0, 0);
         var interruption = "";
+        // A live recording stopped by the user, and kept: delivered as it was recorded.
+        var stoppedRecording = false;
         var progressTracker = new DownloadProgressTracker();
         // The videos of a page are saved one by one: say how many are there already, as a retry only fetches the others.
         string Partly() => places > 0 && progressTracker.SeveralLists ? "\n" + ClipDock.Core.Localization.Format($"{results.Count} 本は保存しました。再試行すると残りを保存します。") :
@@ -320,7 +322,7 @@ public static partial class DownloadEngine
             ended.Cancel();
             await watch;
             // Someone who stops a recording wants what was recorded. The engine writes a live stream as it comes.
-            if (ct.IsCancellationRequested && keepable && named.Length > 0 && await KeepRecordingAsync(work, named, recorded)) return 0;
+            if (ct.IsCancellationRequested && keepable && named.Length > 0 && await KeepRecordingAsync(work, named, recorded)) { stoppedRecording = true; return 0; }
             return process.ExitCode;
         }
 
@@ -333,7 +335,9 @@ public static partial class DownloadEngine
         async Task PlayableHereAsync(string file)
         {
             // A stopped live recording is delivered as it was recorded: the user asked for it to end, not for minutes more.
-            if (ct.IsCancellationRequested || !file.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase) || await MediaCheck.VideoAsync(tools, file) is not { } video || VideoDecoders.Plays(video.Codec)) return;
+            if (stoppedRecording || !file.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase) || await MediaCheck.VideoAsync(tools, file) is not { } video || VideoDecoders.Plays(video.Codec)) return;
+            // Any other save that was stopped keeps the file for its retry, which converts it.
+            ct.ThrowIfCancellationRequested();
             var converting = ClipDock.Core.Localization.Text("結合・変換を処理中です。完了までお待ちください…");
             dispatch(() => { item.State = "converting"; item.Detail = converting; });
             var converted = file[..^4] + ".h264.mp4";
@@ -363,6 +367,12 @@ public static partial class DownloadEngine
                 throw;
             }
             await said;
+            // Stopping ends FFmpeg by more than one way, and its end can be seen before the stop: the file stays for the retry.
+            if (ct.IsCancellationRequested)
+            {
+                try { File.Delete(converted); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+                ct.ThrowIfCancellationRequested();
+            }
             // What could not be converted is delivered as it came: a file in another codec is still better than none.
             try
             {

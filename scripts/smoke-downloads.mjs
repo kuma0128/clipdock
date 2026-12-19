@@ -18,6 +18,8 @@ ffmpeg(["-f", "lavfi", "-i", "testsrc2=size=320x180:rate=15", "-f", "lavfi", "-i
 ffmpeg(["-i", path.join(fixture, "sample.mp4"), "-c:v", "libvpx-vp9", "-threads", "2", "-c:a", "libopus", path.join(fixture, "sample.webm")]);
 // VP9 in an MP4, as Facebook sends its reels besides AV1.
 ffmpeg(["-i", path.join(fixture, "sample.mp4"), "-c:v", "libvpx-vp9", "-threads", "2", "-c:a", "copy", path.join(fixture, "vp9.mp4")]);
+// Long enough to be stopped while it becomes H.264.
+ffmpeg(["-f", "lavfi", "-i", "testsrc2=size=1280x720:rate=30", "-f", "lavfi", "-i", "sine=frequency=550:sample_rate=48000", "-t", "40", "-c:v", "libvpx-vp9", "-deadline", "realtime", "-cpu-used", "8", "-b:v", "1M", "-threads", "4", "-c:a", "aac", path.join(fixture, "vp9-long.mp4")]);
 ffmpeg(["-i", path.join(fixture, "sample.mp4"), "-c", "copy", "-hls_time", "1", "-hls_list_size", "0", path.join(fixture, "sample.m3u8")]);
 ffmpeg(["-i", path.join(fixture, "sample.mp4"), "-map", "0:v:0", "-map", "0:a:0", "-c", "copy", "-f", "dash", "-seg_duration", "1", "-adaptation_sets", "id=0,streams=v id=1,streams=a", path.join(fixture, "sample.mpd")]);
 
@@ -108,6 +110,8 @@ const server = http.createServer((req, res) => {
   res.writeHead(range ? 206 : 200, { "Content-Type": mime, "Content-Length": end - offset + 1, "Accept-Ranges": "bytes",
     ...(range ? { "Content-Range": `bytes ${offset}-${end}/${data.length}` } : {}) });
   if (req.method === "HEAD") { res.end(); return; }
+  // At once: what matters there is the conversion that follows.
+  if (job === "halted") { res.end(data.subarray(offset, end + 1)); return; }
   active.set(job, (active.get(job) || 0) + 1);
   maxConcurrentJobs = Math.max(maxConcurrentJobs, active.size);
   const timer = setInterval(() => {
