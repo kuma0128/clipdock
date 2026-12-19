@@ -480,7 +480,14 @@ Check("up to 1080p a video this computer plays comes first, within the chosen qu
     if (OperatingSystem.IsWindows()) Assert(!VideoDecoders.WindowsHas("ZZZZ"));
     // Asked of VideoToolbox on a Mac (an M1 or M2 says no); nowhere else.
     if (!OperatingSystem.IsMacOS()) Assert(!VideoDecoders.MacHasAv1());
-    else Console.WriteLine($"  this Mac shows AV1: {VideoDecoders.MacHasAv1()}; plays {VideoDecoders.Playable}");
+    else
+    {
+        // The chip tells whether the answer is right: from the M3 on, AV1 is in hardware.
+        using var sysctl = Process.Start(new ProcessStartInfo("/usr/sbin/sysctl", "-n machdep.cpu.brand_string") { RedirectStandardOutput = true, UseShellExecute = false })!;
+        var chip = sysctl.StandardOutput.ReadToEnd().Trim();
+        sysctl.WaitForExit();
+        Console.WriteLine($"  this Mac ({chip}) shows AV1: {VideoDecoders.MacHasAv1()}; plays {VideoDecoders.Playable}");
+    }
     Assert(VideoDecoders.Plays("h264") && VideoDecoders.Plays("mpeg4") && VideoDecoders.Plays("hevc") == VideoDecoders.Playable.Contains("hvc"));
     Assert(VideoDecoders.Playable.StartsWith("avc|h264", StringComparison.Ordinal) && (!OperatingSystem.IsMacOS() || VideoDecoders.Playable == (VideoDecoders.MacHasAv1() ? "avc|h264|hvc|h265|av0?1" : "avc|h264|hvc|h265")), VideoDecoders.Playable);
 });
