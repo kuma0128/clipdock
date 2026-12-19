@@ -166,10 +166,11 @@ public static class ToolInstaller
     }
 
     // The power went out, or a file was locked, between moving the old engine out and the new one in: what is missing comes
-    // back from the old one, so saving works again even offline. Components that do not match are fetched as usual.
+    // back from the old one, so saving works again even offline. Components that do not match are fetched as usual. The
+    // newest backup first, so that one set is taken whole before anything of an older one.
     private static void RecoverBackup(string destination)
     {
-        foreach (var backup in Directory.EnumerateDirectories(destination, ".backup-*"))
+        foreach (var backup in Directory.EnumerateDirectories(destination, ".backup-*").OrderByDescending(Directory.GetCreationTimeUtc))
         {
             if (IsReady(destination)) return;
             foreach (var source in Directory.EnumerateFileSystemEntries(backup))
