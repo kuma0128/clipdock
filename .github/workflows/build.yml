@@ -195,6 +195,8 @@ jobs:
         run: |
           dotnet run --project tests/ClipDock.Checks -c Release -- --install-engine "${{ runner.temp }}\clipdock-engine"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          # The engine runs without it.
+          Remove-Item Env:GITHUB_TOKEN
           node scripts/smoke-downloads.mjs "${{ runner.temp }}\clipdock-engine"
       - name: Upload the download smoke files
         if: failure()
