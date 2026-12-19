@@ -139,6 +139,15 @@ jobs:
         run: |
           bash scripts/test-mac.sh x64
           bash scripts/test-mac.sh arm64
+      - name: Upload the download smoke files
+        if: failure()
+        continue-on-error: true
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: download-smoke-mac
+          path: artifacts/parallel-smoke-*
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Upload macOS check logs
         if: failure()
         continue-on-error: true
