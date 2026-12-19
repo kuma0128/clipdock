@@ -188,6 +188,23 @@ jobs:
       - name: Build, checks and portable package
         shell: pwsh
         run: ./scripts/build.ps1 -Zip
+      - name: Save synthetic videos with the real engine (live streams, conversions, retries)
+        env:
+          # Read-only, and sent to api.github.com alone: GitHub limits anonymous requests from shared machines.
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          dotnet run --project tests/ClipDock.Checks -c Release -- --install-engine "${{ runner.temp }}\clipdock-engine"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node scripts/smoke-downloads.mjs "${{ runner.temp }}\clipdock-engine"
+      - name: Upload the download smoke files
+        if: failure()
+        continue-on-error: true
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: download-smoke
+          path: artifacts/parallel-smoke-*
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Check light and dark mode on the open Windows app
         run: dotnet run --file tests/windows/Appearance.cs -- --data-dir "${{ runner.temp }}\clipdock-appearance"
       - name: Check the running app, with its browser tab on the runner's Chrome and Edge

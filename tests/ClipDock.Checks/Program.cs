@@ -9,6 +9,14 @@ using static CheckAssert;
 
 if (args is ["--download-smoke", var tools, var server, var output])
     return await DownloadSmokeChecks.RunAsync(tools, server, output);
+// The real engine, fetched and checked as ClipDock does, for the download smoke run on a build machine.
+if (args is ["--install-engine", var engine])
+{
+    using var client = new HttpClient(new GitHubToken(Environment.GetEnvironmentVariable("GITHUB_TOKEN"))) { Timeout = TimeSpan.FromMinutes(15) };
+    client.DefaultRequestHeaders.UserAgent.ParseAdd("ClipDock-download-smoke");
+    await ToolInstaller.InstallWithClientAsync(Path.GetFullPath(engine), client, new Progress<string>(Console.WriteLine));
+    return ToolInstaller.IsReady(Path.GetFullPath(engine)) ? 0 : 1;
+}
 // --filter <text>: run only the checks whose name contains the text (case-insensitive).
 var filter = args is ["--filter", var text] ? text : null;
 var passed = 0;
